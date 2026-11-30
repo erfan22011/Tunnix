@@ -122,8 +122,6 @@ class AppSettingsDataStore(private val context: Context) {
         val PER_APP_BYPASS_ENABLED = booleanPreferencesKey("key_per_app_bypass_enabled")
         val BYPASSED_PACKAGES = stringSetPreferencesKey("key_bypassed_packages")
     }
-        val CACHED_SERVERS = stringPreferencesKey("key_cached_servers")
-    }
 
     val preferencesFlow: Flow<AppPreferences> = context.dataStore.data.map { prefs ->
         val rawSubUrl = prefs[Keys.SUBSCRIPTION_URL] ?: ""
