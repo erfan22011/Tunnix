@@ -9,10 +9,17 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import com.tunnix.app.updater.AppUpdater
 import com.tunnix.core.models.ThemeMode
+import com.tunnix.core.models.UpdateState
+import java.io.File
 import com.tunnix.settings.AppSettingsDataStore
 import com.tunnix.ui.navigation.TunnixNavigation
 import com.tunnix.ui.theme.TunnixStyle
@@ -70,6 +77,33 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            var pendingInstallApkPath by remember { mutableStateOf<String?>(null) }
+            val installPermissionLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.StartActivityForResult()
+            ) {
+                val path = pendingInstallApkPath
+                if (path != null && AppUpdater.canInstallPackages(this)) {
+                    pendingInstallApkPath = null
+                    AppUpdater.installApk(this, File(path))
+                }
+            }
+
+            fun triggerApkInstall(apkPath: String) {
+                if (AppUpdater.canInstallPackages(this)) {
+                    AppUpdater.installApk(this, File(apkPath))
+                } else {
+                    pendingInstallApkPath = apkPath
+                    installPermissionLauncher.launch(AppUpdater.createInstallPermissionIntent(this))
+                }
+            }
+
+            LaunchedEffect(uiState.updateState) {
+                val uState = uiState.updateState
+                if (uState is UpdateState.ReadyToInstall) {
+                    triggerApkInstall(uState.apkFilePath)
+                }
+            }
+
             TunnixTheme(
                 themeMode = uiState.themeMode,
                 language = uiState.language
@@ -112,7 +146,12 @@ class MainActivity : ComponentActivity() {
                             onTogglePerAppBypass = { viewModel.setPerAppBypassEnabled(it) },
                             onToggleBypassedPackage = { viewModel.toggleBypassedPackage(it) },
                             onSelectAllBypassedPackages = { viewModel.selectAllBypassedPackages(it) },
-                            onClearAllBypassedPackages = { viewModel.clearBypassedPackages() }
+                            onClearAllBypassedPackages = { viewModel.clearBypassedPackages() },
+                            updateState = uiState.updateState,
+                            onCheckForUpdates = { viewModel.checkForUpdates(silent = false) },
+                            onStartUpdateDownload = { viewModel.startUpdateDownload(it) },
+                            onInstallUpdateApk = { triggerApkInstall(it) },
+                            onDismissUpdate = { viewModel.dismissUpdateDialog() }
                         )
                     }
                 }

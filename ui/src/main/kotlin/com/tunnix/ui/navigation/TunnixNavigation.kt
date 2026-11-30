@@ -14,11 +14,14 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.tunnix.core.models.AppLanguage
+import com.tunnix.core.models.AppUpdateInfo
 import com.tunnix.core.models.DownloadSettingsConfig
 import com.tunnix.core.models.ServerConfig
 import com.tunnix.core.models.ThemeMode
 import com.tunnix.core.models.TrafficStats
+import com.tunnix.core.models.UpdateState
 import com.tunnix.core.models.VpnState
+import com.tunnix.ui.components.UpdateDialog
 import com.tunnix.ui.screens.MainScreen
 import com.tunnix.ui.screens.PerAppScreen
 import com.tunnix.ui.screens.RedeemScreen
@@ -51,7 +54,12 @@ fun TunnixNavigation(
     onTogglePerAppBypass: (Boolean) -> Unit = {},
     onToggleBypassedPackage: (String) -> Unit = {},
     onSelectAllBypassedPackages: (Set<String>) -> Unit = {},
-    onClearAllBypassedPackages: () -> Unit = {}
+    onClearAllBypassedPackages: () -> Unit = {},
+    updateState: UpdateState = UpdateState.Idle,
+    onCheckForUpdates: () -> Unit = {},
+    onStartUpdateDownload: (AppUpdateInfo) -> Unit = {},
+    onInstallUpdateApk: (String) -> Unit = {},
+    onDismissUpdate: () -> Unit = {}
 ) {
     val navController = rememberNavController()
     val startDestination = if (hasSubscription) "main" else "redeem"
@@ -152,6 +160,8 @@ fun TunnixNavigation(
                     perAppBypassEnabled = perAppBypassEnabled,
                     bypassedPackagesCount = bypassedPackages.size,
                     onNavigateToPerApp = { navController.navigate("per_app") },
+                    updateState = updateState,
+                    onCheckForUpdates = onCheckForUpdates,
                     onNavigateBack = { navController.popBackStack() }
                 )
             }
@@ -169,5 +179,13 @@ fun TunnixNavigation(
                 )
             }
         }
+
+        UpdateDialog(
+            updateState = updateState,
+            language = language,
+            onStartDownload = onStartUpdateDownload,
+            onInstallApk = onInstallUpdateApk,
+            onDismiss = onDismissUpdate
+        )
     }
 }

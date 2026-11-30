@@ -11,11 +11,14 @@ import android.net.VpnService
 import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.tunnix.app.updater.AppUpdater
 import com.tunnix.core.models.AppLanguage
+import com.tunnix.core.models.AppUpdateInfo
 import com.tunnix.core.models.DownloadSettingsConfig
 import com.tunnix.core.models.ServerConfig
 import com.tunnix.core.models.ThemeMode
 import com.tunnix.core.models.TrafficStats
+import com.tunnix.core.models.UpdateState
 import com.tunnix.core.models.VpnState
 import com.tunnix.modifier.CentralConfigRepository
 import com.tunnix.modifier.XhttpConfigModifier
@@ -43,7 +46,8 @@ data class UiState(
     val hasSubscription: Boolean = false,
     val isInitialized: Boolean = false,
     val perAppBypassEnabled: Boolean = false,
-    val bypassedPackages: Set<String> = emptySet()
+    val bypassedPackages: Set<String> = emptySet(),
+    val updateState: UpdateState = UpdateState.Idle
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -55,6 +59,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var lastNetworkRefreshTime = 0L
     private var fetchJob: Job? = null
+    private var updateDownloadJob: Job? = null
     private var hasDoneInitialRefresh: Boolean = false
 
     companion object {
@@ -84,6 +89,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         observeVpnState()
         observeTrafficStats()
         observeNetworkConnectivity()
+        checkForUpdates(silent = true)
     }
 
     private fun isOnline(): Boolean {
@@ -453,6 +459,81 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 errorMessage = null
             )
         }
+    }
+
+    fun checkForUpdates(silent: Boolean = false) {
+        if (_uiState.value.updateState is UpdateState.Downloading) return
+        if (!silent) {
+            _uiState.value = _uiState.value.copy(updateState = UpdateState.Checking)
+        }
+        viewModelScope.launch {
+            val result = AppUpdater.checkLatestRelease(getApplication())
+            result.onSuccess { info ->
+                if (info != null) {
+                    _uiState.value = _uiState.value.copy(updateState = UpdateState.Available(info))
+                } else if (!silent) {
+                    _uiState.value = _uiState.value.copy(updateState = UpdateState.UpToDate)
+                }
+            }.onFailure { err ->
+                if (!silent) {
+                    val isFa = _uiState.value.language == AppLanguage.PERSIAN
+                    val msg = if (isFa) {
+                        "بررسی بروزرسانی ناموفق بود. اتصال اینترنت را بررسی کنید."
+                    } else {
+                        "Failed to check for updates: ${err.message ?: "Network error"}"
+                    }
+                    _uiState.value = _uiState.value.copy(updateState = UpdateState.Error(msg))
+                }
+            }
+        }
+    }
+
+    fun startUpdateDownload(info: AppUpdateInfo) {
+        updateDownloadJob?.cancel()
+        _uiState.value = _uiState.value.copy(
+            updateState = UpdateState.Downloading(
+                info = info,
+                progress = 0f,
+                downloadedBytes = 0L,
+                totalBytes = info.apkSizeBytes
+            )
+        )
+        updateDownloadJob = viewModelScope.launch {
+            val result = AppUpdater.downloadApk(
+                context = getApplication(),
+                info = info
+            ) { progress, downloaded, total ->
+                _uiState.value = _uiState.value.copy(
+                    updateState = UpdateState.Downloading(
+                        info = info,
+                        progress = progress,
+                        downloadedBytes = downloaded,
+                        totalBytes = total
+                    )
+                )
+            }
+            result.onSuccess { file ->
+                _uiState.value = _uiState.value.copy(
+                    updateState = UpdateState.ReadyToInstall(info, file.absolutePath)
+                )
+            }.onFailure { err ->
+                val isFa = _uiState.value.language == AppLanguage.PERSIAN
+                val msg = if (isFa) {
+                    "دانلود بروزرسانی ناموفق بود (${err.message ?: "خطای شبکه"})."
+                } else {
+                    "Update download failed: ${err.message ?: "Network error"}"
+                }
+                _uiState.value = _uiState.value.copy(
+                    updateState = UpdateState.Error(msg, info)
+                )
+            }
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        updateDownloadJob?.cancel()
+        updateDownloadJob = null
+        _uiState.value = _uiState.value.copy(updateState = UpdateState.Idle)
     }
 
     override fun onCleared() {

@@ -49,6 +49,7 @@ import com.tunnix.core.models.DownloadSettingsConfig
 import com.tunnix.core.models.DownloadTlsSettings
 import com.tunnix.core.models.DownloadXhttpSettings
 import com.tunnix.core.models.ThemeMode
+import com.tunnix.core.models.UpdateState
 import com.tunnix.ui.components.GlassCard
 import com.tunnix.ui.theme.EmeraldGreen
 import com.tunnix.ui.theme.TunnixStyle
@@ -64,6 +65,8 @@ fun SettingsScreen(
     perAppBypassEnabled: Boolean = false,
     bypassedPackagesCount: Int = 0,
     onNavigateToPerApp: () -> Unit = {},
+    updateState: UpdateState = UpdateState.Idle,
+    onCheckForUpdates: () -> Unit = {},
     onNavigateBack: () -> Unit
 ) {
     val isFa = currentLanguage == AppLanguage.PERSIAN
@@ -330,6 +333,60 @@ fun SettingsScreen(
                     color = TunnixStyle.glass.textSecondary,
                     fontSize = 13.sp,
                     lineHeight = 19.sp
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(24.dp))
+
+        // Section 5: In-App Update Check
+        Text(
+            text = if (isFa) "بروزرسانی برنامه" else "App Updates",
+            color = TunnixStyle.glass.textSecondary,
+            fontSize = 14.sp
+        )
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        GlassCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(enabled = updateState !is UpdateState.Checking) { onCheckForUpdates() }
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (isFa) "بررسی نسخه جدید" else "Check for Updates",
+                        color = TunnixStyle.glass.textPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = when (updateState) {
+                            is UpdateState.Checking -> if (isFa) "در حال بررسی..." else "Checking for updates..."
+                            is UpdateState.UpToDate -> if (isFa) "شما از آخرین نسخه ($appVersion) استفاده می‌کنید" else "You are on the latest version ($appVersion)"
+                            is UpdateState.Available -> if (isFa) "نسخه جدید v${updateState.info.versionName} موجود است" else "New version v${updateState.info.versionName} available"
+                            else -> if (isFa) "نسخه فعلی: $appVersion · ضربه بزنید" else "Current version: $appVersion · Tap to check"
+                        },
+                        color = when (updateState) {
+                            is UpdateState.UpToDate, is UpdateState.Available -> EmeraldGreen
+                            else -> TunnixStyle.glass.textSecondary
+                        },
+                        fontSize = 13.sp
+                    )
+                }
+
+                Icon(
+                    imageVector = if (isFa) Icons.AutoMirrored.Rounded.KeyboardArrowLeft else Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = "Check for updates",
+                    tint = TunnixStyle.glass.textSecondary,
+                    modifier = Modifier.size(22.dp)
                 )
             }
         }

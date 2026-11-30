@@ -115,8 +115,22 @@ with open("config-modifier/src/main/kotlin/com/tunnix/modifier/SecureConfigCiphe
     sec_cipher = f.read()
 assert 'SEED_PARTS.joinToString("#")' in sec_cipher and '"Tx", "2026", "Sec", "Core", "Xhttp", "Genus", "Stream"' in sec_cipher, "XHTTP in-memory seed must remain exact!"
 assert 'GCM_PREFIX = "GCM:"' in sec_cipher, "XHTTP in-memory prefix must remain GCM:!"
-print("✅ [TEST 10/10 PASSED] Keystore Master Key & In-Memory Cipher Seeds Verified Untouched")
+print("✅ [TEST 10/11 PASSED] Keystore Master Key & In-Memory Cipher Seeds Verified Untouched")
+
+# 11. In-App Updater & FileProvider Verification
+assert os.path.exists("core-models/src/main/kotlin/com/tunnix/core/models/AppUpdateModels.kt"), "AppUpdateModels.kt must exist!"
+assert os.path.exists("app/src/main/kotlin/com/tunnix/app/updater/AppUpdater.kt"), "AppUpdater.kt must exist!"
+assert os.path.exists("ui/src/main/kotlin/com/tunnix/ui/components/UpdateDialog.kt"), "UpdateDialog.kt must exist!"
+assert os.path.exists("app/src/main/res/xml/file_paths.xml"), "file_paths.xml must exist!"
+assert "android.permission.REQUEST_INSTALL_PACKAGES" in permissions, "REQUEST_INSTALL_PACKAGES must be declared for in-app updates!"
+providers = app_node.findall("provider")
+assert any("FileProvider" in p.attrib.get('{http://schemas.android.com/apk/res/android}name', '') for p in providers), "FileProvider must be declared in AndroidManifest.xml!"
+with open("app/src/main/kotlin/com/tunnix/app/updater/AppUpdater.kt", "r", encoding="utf-8") as f:
+    updater_code = f.read()
+assert "https://api.github.com/repos/erfan22011/Tunnix/releases/latest" in updater_code, "GitHub releases API URL must be configured!"
+assert "isAllowedDownloadUrl" in updater_code, "Download URL host validation must exist!"
+print("✅ [TEST 11/11 PASSED] In-App GitHub Updater, FileProvider & Install Permission Verified")
 
 print("=" * 70)
-print("🎉 ALL 10/10 V1.1.6 VERIFICATION TESTS PASSED WITH 100% SUCCESS!")
+print("🎉 ALL 11/11 V1.1.6 VERIFICATION TESTS PASSED WITH 100% SUCCESS!")
 print("=" * 70)
