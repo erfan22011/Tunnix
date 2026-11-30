@@ -61,9 +61,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var fetchJob: Job? = null
     private var updateDownloadJob: Job? = null
     private var hasDoneInitialRefresh: Boolean = false
+    private var hasCheckedUpdateInSession: Boolean = false
 
     companion object {
         private const val NETWORK_REFRESH_DEBOUNCE_MS = 60_000L
+        private const val UPDATE_PROMPT_INTERVAL_MS = 24L * 60L * 60L * 1000L // Once per day
     }
 
     private val cachedTheme = AppSettingsDataStore.getCachedThemeMode(application)
@@ -114,6 +116,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val subUrl = currentSubscriptionUrl
                 if (subUrl.isNotBlank()) {
                     refreshSubscription(subUrl, _uiState.value.selectedServer?.id, isSilent = _uiState.value.servers.isNotEmpty())
+                }
+                if (!hasCheckedUpdateInSession) {
+                    checkForUpdates(silent = true)
                 }
             }
         }
@@ -463,13 +468,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun checkForUpdates(silent: Boolean = false) {
         if (_uiState.value.updateState is UpdateState.Downloading) return
-        if (!silent) {
+        if (silent) {
+            val lastPrompt = AppSettingsDataStore.getLastUpdatePromptTime(getApplication())
+            if (System.currentTimeMillis() - lastPrompt < UPDATE_PROMPT_INTERVAL_MS) {
+                return
+            }
+        } else {
             _uiState.value = _uiState.value.copy(updateState = UpdateState.Checking)
         }
         viewModelScope.launch {
             val result = AppUpdater.checkLatestRelease(getApplication())
             result.onSuccess { info ->
+                hasCheckedUpdateInSession = true
                 if (info != null) {
+                    if (silent) {
+                        AppSettingsDataStore.setLastUpdatePromptTime(getApplication(), System.currentTimeMillis())
+                    }
                     _uiState.value = _uiState.value.copy(updateState = UpdateState.Available(info))
                 } else if (!silent) {
                     _uiState.value = _uiState.value.copy(updateState = UpdateState.UpToDate)

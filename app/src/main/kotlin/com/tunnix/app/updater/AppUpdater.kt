@@ -9,7 +9,10 @@ import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.google.gson.JsonParser
 import com.tunnix.core.models.AppUpdateInfo
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -158,6 +161,7 @@ object AppUpdater {
         info: AppUpdateInfo,
         onProgress: (progress: Float, downloadedBytes: Long, totalBytes: Long) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
+        var tempFileRef: File? = null
         try {
             if (!isAllowedDownloadUrl(info.downloadUrl)) {
                 return@withContext Result.failure(SecurityException("Untrusted download URL"))
@@ -173,6 +177,7 @@ object AppUpdater {
 
             val safeVersion = info.versionName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
             val tempFile = File(updatesDir, "tunnix_${safeVersion}.apk.tmp")
+            tempFileRef = tempFile
             val finalFile = File(updatesDir, "tunnix_${safeVersion}.apk")
 
             val request = Request.Builder()
@@ -181,69 +186,88 @@ object AppUpdater {
                 .get()
                 .build()
 
-            httpClient.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    return@withContext Result.failure(
-                        IllegalStateException("Download failed: HTTP ${response.code}")
-                    )
+            val call = httpClient.newCall(request)
+            val completionHandle = coroutineContext.job.invokeOnCompletion { cause ->
+                if (cause != null) {
+                    call.cancel()
                 }
-
-                // Verify final redirect host is also HTTPS and trusted
-                val finalHost = response.request.url.host.lowercase()
-                if (!response.request.url.isHttps || !isAllowedHost(finalHost)) {
-                    return@withContext Result.failure(
-                        SecurityException("Redirected to untrusted host: $finalHost")
-                    )
-                }
-
-                val body = response.body
-                    ?: return@withContext Result.failure(IllegalStateException("Empty download body"))
-
-                val totalBytes = if (body.contentLength() > 0) body.contentLength() else info.apkSizeBytes
-                var downloadedBytes = 0L
-                var lastReportTime = 0L
-
-                body.byteStream().use { input ->
-                    FileOutputStream(tempFile).use { output ->
-                        val buffer = ByteArray(16 * 1024)
-                        var read: Int
-                        while (input.read(buffer).also { read = it } != -1) {
-                            output.write(buffer, 0, read)
-                            downloadedBytes += read
-                            val now = System.currentTimeMillis()
-                            if (now - lastReportTime >= 100L) {
-                                lastReportTime = now
-                                val progress = if (totalBytes > 0) {
-                                    (downloadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
-                                } else {
-                                    0f
-                                }
-                                onProgress(progress, downloadedBytes, totalBytes)
-                            }
-                        }
-                        output.flush()
-                    }
-                }
-
-                onProgress(1f, downloadedBytes, if (totalBytes > 0) totalBytes else downloadedBytes)
-
-                if (info.apkSizeBytes > 0 && downloadedBytes != info.apkSizeBytes) {
-                    tempFile.delete()
-                    return@withContext Result.failure(
-                        IllegalStateException("Incomplete APK download ($downloadedBytes / ${info.apkSizeBytes} bytes)")
-                    )
-                }
-
-                if (finalFile.exists()) finalFile.delete()
-                if (!tempFile.renameTo(finalFile)) {
-                    tempFile.copyTo(finalFile, overwrite = true)
-                    tempFile.delete()
-                }
-
-                Result.success(finalFile)
             }
+
+            try {
+                call.execute().use { response ->
+                    if (!response.isSuccessful) {
+                        return@withContext Result.failure(
+                            IllegalStateException("Download failed: HTTP ${response.code}")
+                        )
+                    }
+
+                    // Verify final redirect host is also HTTPS and trusted
+                    val finalHost = response.request.url.host.lowercase()
+                    if (!response.request.url.isHttps || !isAllowedHost(finalHost)) {
+                        return@withContext Result.failure(
+                            SecurityException("Redirected to untrusted host: $finalHost")
+                        )
+                    }
+
+                    val body = response.body
+                        ?: return@withContext Result.failure(IllegalStateException("Empty download body"))
+
+                    val totalBytes = if (body.contentLength() > 0) body.contentLength() else info.apkSizeBytes
+                    var downloadedBytes = 0L
+                    var lastReportTime = 0L
+
+                    body.byteStream().use { input ->
+                        FileOutputStream(tempFile).use { output ->
+                            val buffer = ByteArray(16 * 1024)
+                            var read: Int
+                            while (input.read(buffer).also { read = it } != -1) {
+                                coroutineContext.ensureActive()
+                                output.write(buffer, 0, read)
+                                downloadedBytes += read
+                                val now = System.currentTimeMillis()
+                                if (now - lastReportTime >= 100L) {
+                                    lastReportTime = now
+                                    val progress = if (totalBytes > 0) {
+                                        (downloadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+                                    } else {
+                                        0f
+                                    }
+                                    onProgress(progress, downloadedBytes, totalBytes)
+                                }
+                            }
+                            output.flush()
+                        }
+                    }
+
+                    coroutineContext.ensureActive()
+                    onProgress(1f, downloadedBytes, if (totalBytes > 0) totalBytes else downloadedBytes)
+
+                    if (info.apkSizeBytes > 0 && downloadedBytes != info.apkSizeBytes) {
+                        return@withContext Result.failure(
+                            IllegalStateException("Incomplete APK download ($downloadedBytes / ${info.apkSizeBytes} bytes)")
+                        )
+                    }
+
+                    if (finalFile.exists()) finalFile.delete()
+                    if (!tempFile.renameTo(finalFile)) {
+                        tempFile.copyTo(finalFile, overwrite = true)
+                    }
+
+                    Result.success(finalFile)
+                }
+            } finally {
+                completionHandle.dispose()
+            }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Throwable) {
             Result.failure(e)
+        } finally {
+            try {
+                if (tempFileRef?.exists() == true) {
+                    tempFileRef.delete()
+                }
+            } catch (_: Throwable) {}
         }
     }
 

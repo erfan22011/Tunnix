@@ -15,6 +15,8 @@ object TunInterfaceBuilder {
 
     const val PRIMARY_DNS = "1.1.1.1"
     const val SECONDARY_DNS = "8.8.8.8"
+    const val PRIMARY_IPV6_DNS = "2606:4700:4700::1111"
+    const val SECONDARY_IPV6_DNS = "2001:4860:4860::8888"
 
     /**
      * Builds and establishes the TUN interface for the VPN.
@@ -55,9 +57,17 @@ object TunInterfaceBuilder {
         }
         VpnTunnelManager.setIpv6Supported(ipv6Success)
 
-        // 5. Secure DNS
+        // 5. Secure Dual-Stack DNS (IPv4 + IPv6 when supported)
         builder.addDnsServer(PRIMARY_DNS)
         builder.addDnsServer(SECONDARY_DNS)
+        if (ipv6Success) {
+            try {
+                builder.addDnsServer(PRIMARY_IPV6_DNS)
+                builder.addDnsServer(SECONDARY_IPV6_DNS)
+            } catch (_: Exception) {
+                // Safe fallback: IPv4 DNS handles A/AAAA queries over tunnel
+            }
+        }
 
         // 6. Anti-Loopback: Exclude our own app from being captured by the TUN
         try {

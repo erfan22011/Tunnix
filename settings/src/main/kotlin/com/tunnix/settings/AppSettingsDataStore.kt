@@ -46,6 +46,7 @@ class AppSettingsDataStore(private val context: Context) {
         private const val KEY_CACHED_HAS_SUB = "fast_cached_has_sub"
         private const val KEY_CACHED_PER_APP_ENABLED = "fast_cached_per_app_enabled"
         private const val KEY_CACHED_BYPASS_PACKAGES = "fast_cached_bypass_packages"
+        private const val KEY_LAST_UPDATE_PROMPT_TIME = "fast_cached_last_update_prompt_time"
 
         fun getCachedThemeMode(context: Context): ThemeMode {
             val prefs = context.getSharedPreferences(FAST_CACHE_PREFS, Context.MODE_PRIVATE)
@@ -108,6 +109,18 @@ class AppSettingsDataStore(private val context: Context) {
             context.getSharedPreferences(FAST_CACHE_PREFS, Context.MODE_PRIVATE)
                 .edit()
                 .putBoolean(KEY_CACHED_HAS_SUB, hasSub)
+                .apply()
+        }
+
+        fun getLastUpdatePromptTime(context: Context): Long {
+            val prefs = context.getSharedPreferences(FAST_CACHE_PREFS, Context.MODE_PRIVATE)
+            return prefs.getLong(KEY_LAST_UPDATE_PROMPT_TIME, 0L)
+        }
+
+        fun setLastUpdatePromptTime(context: Context, timestampMs: Long) {
+            context.getSharedPreferences(FAST_CACHE_PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putLong(KEY_LAST_UPDATE_PROMPT_TIME, timestampMs)
                 .apply()
         }
     }

@@ -55,11 +55,14 @@ object XrayConfigGenerator {
         }
         root.add("outbounds", outbounds)
 
-        // 4. DNS configuration
+        // 4. Dual-Stack DNS configuration (IPv4 + IPv6)
         val dns = JsonObject().apply {
+            addProperty("queryStrategy", "UseIP")
             val serversArray = JsonArray().apply {
                 add("1.1.1.1")
                 add("8.8.8.8")
+                add("2606:4700:4700::1111")
+                add("2001:4860:4860::8888")
             }
             add("servers", serversArray)
         }
@@ -68,9 +71,10 @@ object XrayConfigGenerator {
         // 5. Routing rules
         val routing = JsonObject().apply {
             // "AsIs" prevents blocking on blocked port 53 upstream DNS queries in restrictive networks
+            // and allows Go's native Dual-Stack Happy Eyeballs (IPv6 + IPv4 fallback) on subdomains
             addProperty("domainStrategy", "AsIs")
             val rulesArray = JsonArray().apply {
-                // Private IPs -> Direct
+                // Private IPs (IPv4 + IPv6) -> Direct
                 val privateRule = JsonObject().apply {
                     addProperty("type", "field")
                     addProperty("outboundTag", "direct")
@@ -79,6 +83,9 @@ object XrayConfigGenerator {
                         add("172.16.0.0/12")
                         add("192.168.0.0/16")
                         add("127.0.0.0/8")
+                        add("::1/128")
+                        add("fc00::/7")
+                        add("fe80::/10")
                     }
                     add("ip", ipArray)
                 }
@@ -182,13 +189,15 @@ object XrayConfigGenerator {
             addProperty("protocol", server.protocol.name.lowercase())
         }
 
+        val cleanServerAddress = server.address.removeSurrounding("[", "]")
+
         // Protocol Specific Settings
         when (server.protocol) {
             ProtocolType.VLESS -> {
                 val settings = JsonObject()
                 val vnextArray = JsonArray()
                 val serverNode = JsonObject().apply {
-                    addProperty("address", server.address)
+                    addProperty("address", cleanServerAddress)
                     addProperty("port", server.port)
 
                     val usersArray = JsonArray()
@@ -210,7 +219,7 @@ object XrayConfigGenerator {
                 val settings = JsonObject()
                 val vnextArray = JsonArray()
                 val serverNode = JsonObject().apply {
-                    addProperty("address", server.address)
+                    addProperty("address", cleanServerAddress)
                     addProperty("port", server.port)
 
                     val usersArray = JsonArray()
@@ -236,7 +245,7 @@ object XrayConfigGenerator {
                 val settings = JsonObject()
                 val serversArray = JsonArray()
                 val serverNode = JsonObject().apply {
-                    addProperty("address", server.address)
+                    addProperty("address", cleanServerAddress)
                     addProperty("port", server.port)
                     addProperty("password", server.uuid)
                 }
@@ -248,7 +257,7 @@ object XrayConfigGenerator {
                 val settings = JsonObject()
                 val serversArray = JsonArray()
                 val serverNode = JsonObject().apply {
-                    addProperty("address", server.address)
+                    addProperty("address", cleanServerAddress)
                     addProperty("port", server.port)
                     addProperty("method", server.encryption.ifBlank { "chacha20-ietf-poly1305" })
                     addProperty("password", server.uuid)

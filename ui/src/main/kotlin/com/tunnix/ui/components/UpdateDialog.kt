@@ -1,5 +1,11 @@
 package com.tunnix.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -68,18 +74,26 @@ fun UpdateDialog(
             dismissOnClickOutside = updateState !is UpdateState.Downloading
         )
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(22.dp))
-                .background(TunnixStyle.glass.surface)
-                .border(
-                    width = 1.dp,
-                    color = TunnixStyle.glass.glassBorder,
-                    shape = RoundedCornerShape(22.dp)
-                )
-                .padding(20.dp)
+        AnimatedVisibility(
+            visible = true,
+            enter = fadeIn(tween(320, easing = FastOutSlowInEasing)) + scaleIn(
+                initialScale = 0.94f,
+                animationSpec = tween(320, easing = FastOutSlowInEasing)
+            ),
+            exit = fadeOut(tween(200))
         ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(TunnixStyle.glass.surface.copy(alpha = 0.96f))
+                    .border(
+                        width = 1.dp,
+                        color = TunnixStyle.glass.glassBorder,
+                        shape = RoundedCornerShape(24.dp)
+                    )
+                    .padding(20.dp)
+            ) {
             // Header
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
@@ -167,7 +181,7 @@ fun UpdateDialog(
                     ) {
                         TextButton(onClick = onDismiss) {
                             Text(
-                                text = if (isFa) "بعداً" else "Later",
+                                text = if (isFa) "یادآوری فردا" else "Remind Later",
                                 color = TunnixStyle.glass.textSecondary
                             )
                         }
@@ -321,6 +335,7 @@ fun UpdateDialog(
 
                 else -> {}
             }
+        }
         }
     }
 }
