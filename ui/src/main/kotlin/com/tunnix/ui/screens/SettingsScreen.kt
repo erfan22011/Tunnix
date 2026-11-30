@@ -17,6 +17,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -58,6 +61,9 @@ fun SettingsScreen(
     onThemeChange: (ThemeMode) -> Unit,
     downloadSettings: DownloadSettingsConfig = DownloadSettingsConfig.DEFAULT,
     onSaveDownloadSettings: (DownloadSettingsConfig) -> Unit = {},
+    perAppBypassEnabled: Boolean = false,
+    bypassedPackagesCount: Int = 0,
+    onNavigateToPerApp: () -> Unit = {},
     onNavigateBack: () -> Unit
 ) {
     val isFa = currentLanguage == AppLanguage.PERSIAN
@@ -168,7 +174,7 @@ fun SettingsScreen(
 
         Spacer(modifier = Modifier.height(24.dp))
 
-        // Section 2: Theme Selection (Dark / Light)
+        // Section 2: Theme Selection (System / Dark / Light)
         Text(
             text = if (isFa) "پوسته ظاهری برنامه" else "Theme Preference",
             color = TunnixStyle.glass.textSecondary,
@@ -179,6 +185,28 @@ fun SettingsScreen(
 
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(14.dp)) {
+                // System Default
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onThemeChange(ThemeMode.SYSTEM) }
+                        .padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RadioButton(
+                        selected = currentTheme == ThemeMode.SYSTEM,
+                        onClick = { onThemeChange(ThemeMode.SYSTEM) },
+                        colors = RadioButtonDefaults.colors(selectedColor = EmeraldGreen)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = if (isFa) "پیروی از گوشی (حالت پیش‌فرض خودکار)" else "System Default (Follow Phone)",
+                        color = TunnixStyle.glass.textPrimary,
+                        fontSize = 15.sp
+                    )
+                }
+
+                // Dark
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -199,6 +227,7 @@ fun SettingsScreen(
                     )
                 }
 
+                // Light
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -223,7 +252,59 @@ fun SettingsScreen(
 
         Spacer(modifier = Modifier.height(24.dp))
 
-        // Section 3: Traffic Leak Protection Guide & Always-on status
+        // Section 3: Per-App Proxy (Split Tunneling)
+        Text(
+            text = if (isFa) "مسیریابی مجزای برنامه‌ها (Per-App)" else "Per-App Proxy & Routing",
+            color = TunnixStyle.glass.textSecondary,
+            fontSize = 14.sp
+        )
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        GlassCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onNavigateToPerApp() }
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (isFa) "دور زدن فیلترشکن برای برنامه‌ها" else "Bypass VPN for Specific Apps",
+                        color = TunnixStyle.glass.textPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = if (perAppBypassEnabled) {
+                            if (isFa) "روشن · $bypassedPackagesCount برنامه از فیلترشکن عبور نمی‌کنند"
+                            else "Enabled · $bypassedPackagesCount apps bypass VPN"
+                        } else {
+                            if (isFa) "خاموش (پیش‌فرض - ترافیک تمام برنامه‌ها از VPN عبور می‌کند)"
+                            else "Disabled (Default - All apps use VPN)"
+                        },
+                        color = if (perAppBypassEnabled && bypassedPackagesCount > 0) EmeraldGreen else TunnixStyle.glass.textSecondary,
+                        fontSize = 13.sp
+                    )
+                }
+
+                Icon(
+                    imageVector = if (isFa) Icons.AutoMirrored.Rounded.KeyboardArrowLeft else Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = "Navigate to Per-App",
+                    tint = TunnixStyle.glass.textSecondary,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(24.dp))
+
+        // Section 4: Traffic Leak Protection Guide & Always-on status
         Text(
             text = if (isFa) "امنیت و نشت ترافیک" else "Security & Leak Protection",
             color = TunnixStyle.glass.textSecondary,

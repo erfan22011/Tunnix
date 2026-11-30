@@ -59,7 +59,9 @@ class TunnixVpnService : VpnService() {
                 }
 
                 if (server != null) {
-                    startTunnel(server)
+                    val bypassEnabled = intent.getBooleanExtra(VpnTunnelManager.EXTRA_BYPASS_ENABLED, false)
+                    val bypassPackages = intent.getStringArrayListExtra(VpnTunnelManager.EXTRA_BYPASS_PACKAGES)?.toSet() ?: emptySet()
+                    startTunnel(server, bypassEnabled, bypassPackages)
                 } else {
                     // Prevent ForegroundServiceDidNotStartInTimeException on Android 8+
                     val fallbackConfig = ServerConfig(
@@ -106,7 +108,11 @@ class TunnixVpnService : VpnService() {
         stopTunnel(targetError = null)
     }
 
-    private fun startTunnel(server: ServerConfig) {
+    private fun startTunnel(
+        server: ServerConfig,
+        perAppBypassEnabled: Boolean = false,
+        bypassedPackages: Set<String> = emptySet()
+    ) {
         // Cancel any pending transition to prevent start/stop interleaving races
         transitionJob?.cancel()
         activeServer = server
@@ -143,7 +149,12 @@ class TunnixVpnService : VpnService() {
                     }
 
                     // 4. Establish virtual TUN interface
-                    tunDescriptor = TunInterfaceBuilder.establishTun(this@TunnixVpnService, server)
+                    tunDescriptor = TunInterfaceBuilder.establishTun(
+                        this@TunnixVpnService,
+                        server,
+                        perAppBypassEnabled,
+                        bypassedPackages
+                    )
                     if (tunDescriptor == null) {
                         handleError("سیستم‌عامل اجازه ایجاد اینترفیس VPN را نداد / System denied TUN establishment")
                         return@withLock

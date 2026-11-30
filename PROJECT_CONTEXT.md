@@ -7,19 +7,44 @@
 ## 1. Release History & Baselines
 
 * **App Name:** Tunnix (`com.tunnix.app`)
-* **Current Active Release:** `1.0.6` (`versionCode = 7`, `versionName = "1.0.6"`)
+* **Current Active Release:** `1.1.6` (`versionCode = 18`, `versionName = "1.1.6"`)
 * **Previous Stable Releases:**
+  * `1.1.5` (`versionCode = 17`, `versionName = "1.1.5"`)
+  * `1.1.4` (`versionCode = 16`, `versionName = "1.1.4"`)
+  * `1.0.6` (`versionCode = 7`, `versionName = "1.0.6"`)
   * `1.0.5` (`versionCode = 6`, `versionName = "1.0.5"`, commit: `ed11f05`)
   * `1.0.4` (`versionCode = 5`, `versionName = "1.0.4"`, commit: `57234ff`)
   * `1.0.3` (`versionCode = 4`, `versionName = "1.0.3"`, commit: `e7ea730`)
   * `1.0.2` (`versionCode = 3`, `versionName = "1.0.2"`, commit: `39c3f9e`)
   * `1.0.1` (`versionCode = 2`, `versionName = "1.0.1"`, commit: `f670292`)
 * **Permanent Baseline Tag:** `stable-baseline-v1.0.1`
-* **Release Tags:** `v1.0.1`, `v1.0.2`, `v1.0.3`, `v1.0.4`, `v1.0.5`, `v1.0.6`
+* **Release Tags:** `v1.0.1`, `v1.0.2`, `v1.0.3`, `v1.0.4`, `v1.0.5`, `v1.0.6`, `v1.1.4`, `v1.1.5`
 * **Instant Rollback Command to v1.0.1:**
   ```bash
   git checkout main && git reset --hard stable-baseline-v1.0.1 && git clean -fd
   ```
+
+---
+
+## 1.0 What was Fixed & Added in Version 1.1.6
+
+1. **Per-App Proxy / Split Tunneling (Exclude Mode):**
+   * Added `perAppBypassEnabled: Boolean = false` and `bypassedPackages: Set<String> = emptySet()` in `AppSettingsDataStore`.
+   * Integrated into `TunInterfaceBuilder`: for every package in `bypassedPackages`, invokes `builder.addDisallowedApplication(pkg)` when enabled.
+   * `builder.addDisallowedApplication(vpnService.packageName)` remains strictly enforced for anti-loopback.
+   * Built modern Compose screen `PerAppScreen.kt` with live query filtering, package icon rendering, master switch, and select/clear actions.
+   * Instant tunnel reload on setting changes if VPN is currently active.
+2. **Follow System Theme by Default:**
+   * Added `ThemeMode.SYSTEM` to `ThemeMode` options.
+   * Made `ThemeMode.SYSTEM` the default preference upon fresh installation.
+   * Real-time resolution via `isSystemInDarkTheme()` in Compose and `Configuration.UI_MODE_NIGHT_MASK` during startup.
+3. **Follow System Language by Default:**
+   * Dynamic fallback to device locale on first launch: Persian if device locale is Persian (`fa`, `per`, `fas`), English otherwise.
+   * Preserved full manual language override in Settings.
+4. **Android Quick Settings QS Tile (`TunnixTileService`):**
+   * Registered `TunnixTileService` with `android.permission.BIND_QUICK_SETTINGS_TILE` and action `android.service.quicksettings.action.QS_TILE`.
+   * Real-time reactive state listener syncing tile state (`STATE_ACTIVE` / `STATE_INACTIVE`) with `VpnTunnelManager.vpnState`.
+   * Quick connection toggle from outside the app; collapses QS shade and prompts user to grant permissions or select server if not yet prepared.
 
 ---
 

@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
@@ -26,9 +27,11 @@ data class AppPreferences(
     val subscriptionUrl: String = "",
     val selectedServerId: String = "",
     val language: AppLanguage = AppLanguage.PERSIAN,
-    val themeMode: ThemeMode = ThemeMode.DARK,
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val downloadSettings: DownloadSettingsConfig = DownloadSettingsConfig.DEFAULT,
-    val cachedServers: List<ServerConfig> = emptyList()
+    val cachedServers: List<ServerConfig> = emptyList(),
+    val perAppBypassEnabled: Boolean = false,
+    val bypassedPackages: Set<String> = emptySet()
 )
 
 class AppSettingsDataStore(private val context: Context) {
@@ -41,28 +44,50 @@ class AppSettingsDataStore(private val context: Context) {
         private const val KEY_CACHED_THEME = "fast_cached_theme_mode"
         private const val KEY_CACHED_LANG = "fast_cached_language"
         private const val KEY_CACHED_HAS_SUB = "fast_cached_has_sub"
+        private const val KEY_CACHED_PER_APP_ENABLED = "fast_cached_per_app_enabled"
+        private const val KEY_CACHED_BYPASS_PACKAGES = "fast_cached_bypass_packages"
 
         fun getCachedThemeMode(context: Context): ThemeMode {
             val prefs = context.getSharedPreferences(FAST_CACHE_PREFS, Context.MODE_PRIVATE)
             val name = prefs.getString(KEY_CACHED_THEME, null)
             return if (name != null) {
-                try { ThemeMode.valueOf(name) } catch (_: Exception) { ThemeMode.DARK }
+                try { ThemeMode.valueOf(name) } catch (_: Exception) { ThemeMode.SYSTEM }
             } else {
-                // If no preference saved yet, check system theme
-                val uiMode = context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK
-                if (uiMode == android.content.res.Configuration.UI_MODE_NIGHT_YES) ThemeMode.DARK else ThemeMode.LIGHT
+                ThemeMode.SYSTEM
             }
         }
 
         fun getCachedLanguage(context: Context): AppLanguage {
             val prefs = context.getSharedPreferences(FAST_CACHE_PREFS, Context.MODE_PRIVATE)
-            val code = prefs.getString(KEY_CACHED_LANG, AppLanguage.PERSIAN.code)
-            return AppLanguage.fromCode(code ?: AppLanguage.PERSIAN.code)
+            val code = prefs.getString(KEY_CACHED_LANG, null)
+            return if (code != null) {
+                AppLanguage.fromCode(code)
+            } else {
+                AppLanguage.getSystemDefaultLanguage(context)
+            }
         }
 
         fun getCachedHasSubscription(context: Context): Boolean {
             val prefs = context.getSharedPreferences(FAST_CACHE_PREFS, Context.MODE_PRIVATE)
             return prefs.getBoolean(KEY_CACHED_HAS_SUB, false)
+        }
+
+        fun getCachedPerAppBypassEnabled(context: Context): Boolean {
+            val prefs = context.getSharedPreferences(FAST_CACHE_PREFS, Context.MODE_PRIVATE)
+            return prefs.getBoolean(KEY_CACHED_PER_APP_ENABLED, false)
+        }
+
+        fun getCachedBypassedPackages(context: Context): Set<String> {
+            val prefs = context.getSharedPreferences(FAST_CACHE_PREFS, Context.MODE_PRIVATE)
+            return prefs.getStringSet(KEY_CACHED_BYPASS_PACKAGES, emptySet()) ?: emptySet()
+        }
+
+        fun setCachedPerAppBypass(context: Context, enabled: Boolean, packages: Set<String>) {
+            context.getSharedPreferences(FAST_CACHE_PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_CACHED_PER_APP_ENABLED, enabled)
+                .putStringSet(KEY_CACHED_BYPASS_PACKAGES, packages)
+                .apply()
         }
 
         fun setCachedThemeMode(context: Context, themeMode: ThemeMode) {
@@ -93,6 +118,10 @@ class AppSettingsDataStore(private val context: Context) {
         val LANGUAGE = stringPreferencesKey("key_language")
         val THEME_MODE = stringPreferencesKey("key_theme_mode")
         val DOWNLOAD_SETTINGS = stringPreferencesKey("key_download_settings")
+        val CACHED_SERVERS = stringPreferencesKey("key_cached_servers")
+        val PER_APP_BYPASS_ENABLED = booleanPreferencesKey("key_per_app_bypass_enabled")
+        val BYPASSED_PACKAGES = stringSetPreferencesKey("key_bypassed_packages")
+    }
         val CACHED_SERVERS = stringPreferencesKey("key_cached_servers")
     }
 
@@ -198,13 +227,18 @@ class AppSettingsDataStore(private val context: Context) {
             emptyList()
         }
 
+        val perAppEnabled = prefs[Keys.PER_APP_BYPASS_ENABLED] ?: getCachedPerAppBypassEnabled(context)
+        val bypassedPkgs = prefs[Keys.BYPASSED_PACKAGES] ?: getCachedBypassedPackages(context)
+
         AppPreferences(
             subscriptionUrl = subUrl,
             selectedServerId = serverId,
             language = AppLanguage.fromCode(langCode),
-            themeMode = try { ThemeMode.valueOf(themeStr) } catch (_: Exception) { ThemeMode.DARK },
+            themeMode = try { ThemeMode.valueOf(themeStr) } catch (_: Exception) { ThemeMode.SYSTEM },
             downloadSettings = dlConfig,
-            cachedServers = cachedServers
+            cachedServers = cachedServers,
+            perAppBypassEnabled = perAppEnabled,
+            bypassedPackages = bypassedPkgs
         )
     }
 
@@ -245,6 +279,18 @@ class AppSettingsDataStore(private val context: Context) {
     suspend fun saveDownloadSettings(config: DownloadSettingsConfig) {
         val json = gson.toJson(config)
         context.dataStore.edit { it[Keys.DOWNLOAD_SETTINGS] = json }
+    }
+
+    suspend fun savePerAppBypassEnabled(enabled: Boolean) {
+        val currentPkgs = getCachedBypassedPackages(context)
+        setCachedPerAppBypass(context, enabled, currentPkgs)
+        context.dataStore.edit { it[Keys.PER_APP_BYPASS_ENABLED] = enabled }
+    }
+
+    suspend fun saveBypassedPackages(packages: Set<String>) {
+        val currentEnabled = getCachedPerAppBypassEnabled(context)
+        setCachedPerAppBypass(context, currentEnabled, packages)
+        context.dataStore.edit { it[Keys.BYPASSED_PACKAGES] = packages }
     }
 
     suspend fun clearSubscription() {

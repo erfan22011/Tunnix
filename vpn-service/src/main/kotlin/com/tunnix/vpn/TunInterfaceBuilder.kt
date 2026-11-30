@@ -1,5 +1,6 @@
 package com.tunnix.vpn
 
+import android.content.pm.PackageManager
 import android.net.VpnService
 import android.os.ParcelFileDescriptor
 import com.tunnix.core.models.ServerConfig
@@ -18,10 +19,13 @@ object TunInterfaceBuilder {
     /**
      * Builds and establishes the TUN interface for the VPN.
      * Prevents routing loops by excluding the app's own package.
+     * Optionally bypasses selected applications (Split Tunneling - Exclude Mode).
      */
     fun establishTun(
         vpnService: VpnService,
-        server: ServerConfig
+        server: ServerConfig,
+        perAppBypassEnabled: Boolean = false,
+        bypassedPackages: Set<String> = emptySet()
     ): ParcelFileDescriptor? {
         val builder = vpnService.Builder()
 
@@ -60,6 +64,22 @@ object TunInterfaceBuilder {
             builder.addDisallowedApplication(vpnService.packageName)
         } catch (_: Exception) {
             // Ignored on legacy devices
+        }
+
+        // 6.1 Per-App Bypass (Split Tunneling - Exclude Mode)
+        // Traffic of selected applications bypasses the VPN tunnel
+        if (perAppBypassEnabled && bypassedPackages.isNotEmpty()) {
+            for (pkg in bypassedPackages) {
+                if (pkg.isNotBlank() && pkg != vpnService.packageName) {
+                    try {
+                        builder.addDisallowedApplication(pkg)
+                    } catch (e: PackageManager.NameNotFoundException) {
+                        // Safely skip uninstalled package
+                    } catch (_: Exception) {
+                        // Safely skip any unsupported or restricted packages
+                    }
+                }
+            }
         }
 
         // 7. Blocking mode (Required by Go/Xray-core tun2socks loop)
