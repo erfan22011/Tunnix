@@ -299,10 +299,11 @@ fun UpdateDialog(
                                 color = TunnixStyle.glass.textSecondary
                             )
                         }
-                        if (updateState.info != null) {
+                        val retryInfo = updateState.info
+                        if (retryInfo != null) {
                             Spacer(modifier = Modifier.width(8.dp))
                             Button(
-                                onClick = { onStartDownload(updateState.info) },
+                                onClick = { onStartDownload(retryInfo) },
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = EmeraldGreen,
                                     contentColor = Color.White
