@@ -96,24 +96,26 @@ class TunnixTileService : TileService() {
                             }
                         }
 
-                        val targetServer = prefs?.cachedServers?.firstOrNull { it.id == prefs.selectedServerId }
-                            ?: prefs?.cachedServers?.firstOrNull()
+                        if (prefs != null) {
+                            val targetServer = prefs.cachedServers.firstOrNull { it.id == prefs.selectedServerId }
+                                ?: prefs.cachedServers.firstOrNull()
 
-                        if (targetServer != null) {
-                            val config = prefs.downloadSettings
-                            CentralConfigRepository.updateConfig(config)
-                            val prepared = if (XhttpConfigModifier.isEligible(targetServer, config)) {
-                                XhttpConfigModifier.modify(targetServer, config)
-                            } else targetServer
-                            withContext(Dispatchers.Main) {
-                                VpnTunnelManager.startVpn(
-                                    this@TunnixTileService,
-                                    prepared,
-                                    prefs.perAppBypassEnabled,
-                                    prefs.bypassedPackages
-                                )
+                            if (targetServer != null) {
+                                val config = prefs.downloadSettings
+                                CentralConfigRepository.updateConfig(config)
+                                val prepared = if (XhttpConfigModifier.isEligible(targetServer, config)) {
+                                    XhttpConfigModifier.modify(targetServer, config)
+                                } else targetServer
+                                withContext(Dispatchers.Main) {
+                                    VpnTunnelManager.startVpn(
+                                        this@TunnixTileService,
+                                        prepared,
+                                        prefs.perAppBypassEnabled,
+                                        prefs.bypassedPackages
+                                    )
+                                }
+                                targetServerFound = true
                             }
-                            targetServerFound = true
                         }
                     } catch (_: Throwable) {}
 
