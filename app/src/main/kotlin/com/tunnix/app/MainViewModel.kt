@@ -157,7 +157,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     perAppBypassEnabled = prefs.perAppBypassEnabled,
                     bypassedPackages = prefs.bypassedPackages
                 )
-                VpnTunnelManager.setPerAppBypass(prefs.perAppBypassEnabled, prefs.bypassedPackages)
+                val vState = _uiState.value.vpnState
+                if (vState is VpnState.Disconnected || vState is VpnState.Error) {
+                    VpnTunnelManager.setPerAppBypass(prefs.perAppBypassEnabled, prefs.bypassedPackages)
+                }
 
                 // 2. Fetch or refresh from network ONLY ONCE on launch (prevents infinite loop & selection overriding)
                 if (prefs.subscriptionUrl.isNotBlank() && !hasDoneInitialRefresh) {
@@ -342,92 +345,67 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setPerAppBypassEnabled(enabled: Boolean) {
+        val packages = _uiState.value.bypassedPackages
+        _uiState.value = _uiState.value.copy(perAppBypassEnabled = enabled)
         viewModelScope.launch {
             dataStore.savePerAppBypassEnabled(enabled)
-            VpnTunnelManager.setPerAppBypass(enabled, _uiState.value.bypassedPackages)
-            if (_uiState.value.vpnState is VpnState.Connected) {
-                _uiState.value.selectedServer?.let { server ->
-                    val currentConfig = _uiState.value.downloadSettings
-                    val prepared = if (XhttpConfigModifier.isEligible(server, currentConfig)) {
-                        XhttpConfigModifier.modify(server, currentConfig)
-                    } else server
-                    VpnTunnelManager.startVpn(
-                        getApplication(),
-                        prepared,
-                        enabled,
-                        _uiState.value.bypassedPackages
-                    )
-                }
-            }
+            applyPerAppBypassToTunnel(enabled, packages, forceRestartIfActive = true)
         }
     }
 
     fun toggleBypassedPackage(packageName: String) {
+        val current = _uiState.value.bypassedPackages.toMutableSet()
+        if (current.contains(packageName)) {
+            current.remove(packageName)
+        } else {
+            current.add(packageName)
+        }
+        val updated = current.toSet()
+        val enabled = _uiState.value.perAppBypassEnabled
+        _uiState.value = _uiState.value.copy(bypassedPackages = updated)
         viewModelScope.launch {
-            val current = _uiState.value.bypassedPackages.toMutableSet()
-            if (current.contains(packageName)) {
-                current.remove(packageName)
-            } else {
-                current.add(packageName)
-            }
-            dataStore.saveBypassedPackages(current)
-            VpnTunnelManager.setPerAppBypass(_uiState.value.perAppBypassEnabled, current)
-            if (_uiState.value.vpnState is VpnState.Connected && _uiState.value.perAppBypassEnabled) {
-                _uiState.value.selectedServer?.let { server ->
-                    val currentConfig = _uiState.value.downloadSettings
-                    val prepared = if (XhttpConfigModifier.isEligible(server, currentConfig)) {
-                        XhttpConfigModifier.modify(server, currentConfig)
-                    } else server
-                    VpnTunnelManager.startVpn(
-                        getApplication(),
-                        prepared,
-                        true,
-                        current
-                    )
-                }
-            }
+            dataStore.saveBypassedPackages(updated)
+            applyPerAppBypassToTunnel(enabled, updated, forceRestartIfActive = enabled)
         }
     }
 
     fun selectAllBypassedPackages(packages: Set<String>) {
+        val updated = packages.toSet()
+        val enabled = _uiState.value.perAppBypassEnabled
+        _uiState.value = _uiState.value.copy(bypassedPackages = updated)
         viewModelScope.launch {
-            dataStore.saveBypassedPackages(packages)
-            VpnTunnelManager.setPerAppBypass(_uiState.value.perAppBypassEnabled, packages)
-            if (_uiState.value.vpnState is VpnState.Connected && _uiState.value.perAppBypassEnabled) {
-                _uiState.value.selectedServer?.let { server ->
-                    val currentConfig = _uiState.value.downloadSettings
-                    val prepared = if (XhttpConfigModifier.isEligible(server, currentConfig)) {
-                        XhttpConfigModifier.modify(server, currentConfig)
-                    } else server
-                    VpnTunnelManager.startVpn(
-                        getApplication(),
-                        prepared,
-                        true,
-                        packages
-                    )
-                }
-            }
+            dataStore.saveBypassedPackages(updated)
+            applyPerAppBypassToTunnel(enabled, updated, forceRestartIfActive = enabled)
         }
     }
 
     fun clearBypassedPackages() {
+        val enabled = _uiState.value.perAppBypassEnabled
+        _uiState.value = _uiState.value.copy(bypassedPackages = emptySet())
         viewModelScope.launch {
             dataStore.saveBypassedPackages(emptySet())
-            VpnTunnelManager.setPerAppBypass(_uiState.value.perAppBypassEnabled, emptySet())
-            if (_uiState.value.vpnState is VpnState.Connected && _uiState.value.perAppBypassEnabled) {
-                _uiState.value.selectedServer?.let { server ->
-                    val currentConfig = _uiState.value.downloadSettings
-                    val prepared = if (XhttpConfigModifier.isEligible(server, currentConfig)) {
-                        XhttpConfigModifier.modify(server, currentConfig)
-                    } else server
-                    VpnTunnelManager.startVpn(
-                        getApplication(),
-                        prepared,
-                        true,
-                        emptySet()
-                    )
-                }
-            }
+            applyPerAppBypassToTunnel(enabled, emptySet(), forceRestartIfActive = enabled)
+        }
+    }
+
+    private fun applyPerAppBypassToTunnel(
+        enabled: Boolean,
+        packages: Set<String>,
+        forceRestartIfActive: Boolean
+    ) {
+        val vState = _uiState.value.vpnState
+        val isVpnActive = vState is VpnState.Connected || vState is VpnState.Connecting || vState is VpnState.Reconnecting
+        val server = _uiState.value.selectedServer
+        if (isVpnActive && forceRestartIfActive && server != null) {
+            val currentConfig = _uiState.value.downloadSettings
+            val prepared = if (XhttpConfigModifier.isEligible(server, currentConfig)) {
+                XhttpConfigModifier.modify(server, currentConfig)
+            } else server
+            // Do NOT call VpnTunnelManager.setPerAppBypass before startVpn,
+            // so startVpn detects the rule change and restarts the TUN interface.
+            VpnTunnelManager.startVpn(getApplication(), prepared, enabled, packages)
+        } else {
+            VpnTunnelManager.setPerAppBypass(enabled, packages)
         }
     }
 

@@ -107,12 +107,13 @@ fun TunnixNavigation(
             }
         ) {
             composable("redeem") {
+                val isCurrentlyDark = TunnixStyle.glass.isDark
                 RedeemScreen(
                     currentLanguage = language,
                     onLanguageChange = onLanguageChange,
                     currentTheme = themeMode,
                     onThemeToggle = {
-                        val next = if (themeMode == ThemeMode.DARK) ThemeMode.LIGHT else ThemeMode.DARK
+                        val next = if (isCurrentlyDark) ThemeMode.LIGHT else ThemeMode.DARK
                         onThemeChange(next)
                     },
                     onSubmitSubscription = { input ->

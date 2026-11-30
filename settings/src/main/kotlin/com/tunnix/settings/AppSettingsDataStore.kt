@@ -79,14 +79,14 @@ class AppSettingsDataStore(private val context: Context) {
 
         fun getCachedBypassedPackages(context: Context): Set<String> {
             val prefs = context.getSharedPreferences(FAST_CACHE_PREFS, Context.MODE_PRIVATE)
-            return prefs.getStringSet(KEY_CACHED_BYPASS_PACKAGES, emptySet()) ?: emptySet()
+            return (prefs.getStringSet(KEY_CACHED_BYPASS_PACKAGES, emptySet()) ?: emptySet()).toSet()
         }
 
         fun setCachedPerAppBypass(context: Context, enabled: Boolean, packages: Set<String>) {
             context.getSharedPreferences(FAST_CACHE_PREFS, Context.MODE_PRIVATE)
                 .edit()
                 .putBoolean(KEY_CACHED_PER_APP_ENABLED, enabled)
-                .putStringSet(KEY_CACHED_BYPASS_PACKAGES, packages)
+                .putStringSet(KEY_CACHED_BYPASS_PACKAGES, HashSet(packages))
                 .apply()
         }
 

@@ -6,8 +6,10 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
-import android.graphics.drawable.Drawable
 import android.os.Build
+import android.util.LruCache
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -68,9 +70,18 @@ import kotlinx.coroutines.withContext
 data class InstalledAppItem(
     val packageName: String,
     val name: String,
-    val isSystemApp: Boolean = false,
-    val icon: Drawable? = null
+    val isSystemApp: Boolean = false
 )
+
+private object AppIconCache {
+    private val cache = LruCache<String, ImageBitmap>(120)
+
+    fun get(packageName: String): ImageBitmap? = synchronized(cache) { cache.get(packageName) }
+
+    fun put(packageName: String, bitmap: ImageBitmap) {
+        synchronized(cache) { cache.put(packageName, bitmap) }
+    }
+}
 
 @Composable
 fun PerAppScreen(
@@ -353,7 +364,7 @@ private fun AppItemRow(
         ) {
             // App Icon
             AppIconRenderer(
-                drawable = app.icon,
+                packageName = app.packageName,
                 modifier = Modifier.size(42.dp)
             )
 
@@ -396,10 +407,44 @@ private fun AppItemRow(
 
 @Composable
 private fun AppIconRenderer(
-    drawable: Drawable?,
+    packageName: String,
     modifier: Modifier = Modifier
 ) {
-    if (drawable == null) {
+    val context = LocalContext.current
+    val bitmap by produceState<ImageBitmap?>(
+        initialValue = AppIconCache.get(packageName),
+        key1 = packageName
+    ) {
+        if (value == null) {
+            value = withContext(Dispatchers.IO) {
+                try {
+                    val drawable = context.packageManager.getApplicationIcon(packageName)
+                    val bmp = if (drawable is BitmapDrawable && drawable.bitmap != null) {
+                        drawable.bitmap.asImageBitmap()
+                    } else {
+                        val sizePx = 96
+                        val raw = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+                        val canvas = Canvas(raw)
+                        drawable.setBounds(0, 0, canvas.width, canvas.height)
+                        drawable.draw(canvas)
+                        raw.asImageBitmap()
+                    }
+                    AppIconCache.put(packageName, bmp)
+                    bmp
+                } catch (_: Throwable) {
+                    null
+                }
+            }
+        }
+    }
+
+    if (bitmap != null) {
+        Image(
+            bitmap = bitmap!!,
+            contentDescription = null,
+            modifier = modifier.clip(RoundedCornerShape(10.dp))
+        )
+    } else {
         Box(
             modifier = modifier
                 .background(
@@ -414,48 +459,6 @@ private fun AppIconRenderer(
                 tint = EmeraldGreen,
                 modifier = Modifier.size(24.dp)
             )
-        }
-    } else {
-        val bitmap = remember(drawable) {
-            try {
-                if (drawable is BitmapDrawable) {
-                    drawable.bitmap.asImageBitmap()
-                } else {
-                    val width = if (drawable.intrinsicWidth > 0) drawable.intrinsicWidth else 96
-                    val height = if (drawable.intrinsicHeight > 0) drawable.intrinsicHeight else 96
-                    val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-                    val canvas = Canvas(bmp)
-                    drawable.setBounds(0, 0, canvas.width, canvas.height)
-                    drawable.draw(canvas)
-                    bmp.asImageBitmap()
-                }
-            } catch (_: Throwable) {
-                null
-            }
-        }
-
-        if (bitmap != null) {
-            Image(
-                bitmap = bitmap,
-                contentDescription = null,
-                modifier = modifier.clip(RoundedCornerShape(10.dp))
-            )
-        } else {
-            Box(
-                modifier = modifier
-                    .background(
-                    color = TunnixStyle.glass.cardGlass,
-                    shape = RoundedCornerShape(10.dp)
-                ),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Android,
-                    contentDescription = null,
-                    tint = EmeraldGreen,
-                    modifier = Modifier.size(24.dp)
-                )
-            }
         }
     }
 }
@@ -483,18 +486,12 @@ private fun queryInstalledApps(context: Context): List<InstalledAppItem> {
         }
 
         val name = pm.getApplicationLabel(appInfo).toString()
-        val icon = try {
-            pm.getApplicationIcon(appInfo)
-        } catch (_: Throwable) {
-            null
-        }
 
         items.add(
             InstalledAppItem(
                 packageName = pkg.packageName,
                 name = name.ifBlank { pkg.packageName },
-                isSystemApp = isSystem,
-                icon = icon
+                isSystemApp = isSystem
             )
         )
     }

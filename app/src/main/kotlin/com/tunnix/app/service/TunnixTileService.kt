@@ -1,7 +1,6 @@
 package com.tunnix.app.service
 
 import android.app.PendingIntent
-import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.Icon
 import android.net.VpnService
@@ -19,6 +18,7 @@ import com.tunnix.vpn.VpnTunnelManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
@@ -28,14 +28,16 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 class TunnixTileService : TileService() {
 
-    private var serviceScope: CoroutineScope? = null
+    private val actionScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var listenScope: CoroutineScope? = null
     private var stateJob: Job? = null
 
     override fun onStartListening() {
         super.onStartListening()
-        serviceScope = CoroutineScope(Dispatchers.Main + Job())
+        listenScope?.cancel()
+        listenScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
-        stateJob = serviceScope?.launch {
+        stateJob = listenScope?.launch {
             VpnTunnelManager.vpnState.collectLatest { state ->
                 updateTileState(state)
             }
@@ -46,12 +48,25 @@ class TunnixTileService : TileService() {
         super.onStopListening()
         stateJob?.cancel()
         stateJob = null
-        serviceScope?.cancel()
-        serviceScope = null
+        listenScope?.cancel()
+        listenScope = null
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        actionScope.cancel()
     }
 
     override fun onClick() {
         super.onClick()
+        if (isLocked) {
+            unlockAndRun { handleTileClick() }
+        } else {
+            handleTileClick()
+        }
+    }
+
+    private fun handleTileClick() {
         val currentState = VpnTunnelManager.vpnState.value
 
         when (currentState) {
@@ -86,7 +101,8 @@ class TunnixTileService : TileService() {
                     return
                 }
 
-                serviceScope?.launch {
+                // Use actionScope so closing the QS shade does not cancel the startup coroutine
+                actionScope.launch {
                     val ds = AppSettingsDataStore(applicationContext)
                     var targetServerFound = false
                     try {

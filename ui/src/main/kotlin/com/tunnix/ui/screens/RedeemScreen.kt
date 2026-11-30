@@ -102,7 +102,7 @@ fun RedeemScreen(
     val scrollState = rememberScrollState()
 
     val isFa = currentLanguage == AppLanguage.PERSIAN
-    val isDark = currentTheme == ThemeMode.DARK
+    val isDark = TunnixStyle.glass.isDark
 
     // Ambient Breathing Animation for Logo Glow
     val infiniteTransition = rememberInfiniteTransition(label = "redeem_ambient")
