@@ -24,10 +24,22 @@ object VpnTunnelManager {
 
     private val isConnectingOrConnected = AtomicBoolean(false)
     private var activeServer: ServerConfig? = null
+    private var perAppBypassEnabled: Boolean = false
+    private var bypassedPackages: Set<String> = emptySet()
 
     const val ACTION_START = "com.tunnix.vpn.ACTION_START"
     const val ACTION_STOP = "com.tunnix.vpn.ACTION_STOP"
     const val EXTRA_SERVER = "extra_server"
+    const val EXTRA_BYPASS_ENABLED = "extra_bypass_enabled"
+    const val EXTRA_BYPASS_PACKAGES = "extra_bypass_packages"
+
+    fun setPerAppBypass(enabled: Boolean, packages: Set<String>) {
+        perAppBypassEnabled = enabled
+        bypassedPackages = packages
+    }
+
+    fun isPerAppBypassEnabled(): Boolean = perAppBypassEnabled
+    fun getBypassedPackages(): Set<String> = bypassedPackages
 
     fun updateState(newState: VpnState) {
         _vpnState.value = newState
@@ -42,10 +54,18 @@ object VpnTunnelManager {
         }
     }
 
-    fun startVpn(context: Context, server: ServerConfig) {
-        if (isConnectingOrConnected.get() && activeServer?.id == server.id) {
-            return // Already connecting or connected to this server
+    fun startVpn(
+        context: Context,
+        server: ServerConfig,
+        perAppBypassEnabled: Boolean = this.perAppBypassEnabled,
+        bypassedPackages: Set<String> = this.bypassedPackages
+    ) {
+        if (isConnectingOrConnected.get() && activeServer?.id == server.id && this.perAppBypassEnabled == perAppBypassEnabled && this.bypassedPackages == bypassedPackages) {
+            return // Already connecting or connected to this server with identical split tunneling rules
         }
+
+        this.perAppBypassEnabled = perAppBypassEnabled
+        this.bypassedPackages = bypassedPackages
 
         _isIpv6Supported.value = null
         activeServer = server
@@ -54,6 +74,8 @@ object VpnTunnelManager {
         val intent = Intent(context, TunnixVpnService::class.java).apply {
             action = ACTION_START
             putExtra(EXTRA_SERVER, server)
+            putExtra(EXTRA_BYPASS_ENABLED, perAppBypassEnabled)
+            putStringArrayListExtra(EXTRA_BYPASS_PACKAGES, ArrayList(bypassedPackages))
         }
 
         try {

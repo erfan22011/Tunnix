@@ -29,7 +29,14 @@ class MainActivity : ComponentActivity() {
         // to prevent any color mismatch during cold and warm startup
         try {
             val cachedTheme = AppSettingsDataStore.getCachedThemeMode(this)
-            val isDark = cachedTheme == ThemeMode.DARK
+            val isDark = when (cachedTheme) {
+                ThemeMode.DARK -> true
+                ThemeMode.LIGHT -> false
+                ThemeMode.SYSTEM -> {
+                    val uiMode = resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK
+                    uiMode == android.content.res.Configuration.UI_MODE_NIGHT_YES
+                }
+            }
             val bgArgb = if (isDark) 0xFF0A0E17.toInt() else 0xFFF4F6F9.toInt()
             window.decorView.setBackgroundColor(bgArgb)
             window.statusBarColor = bgArgb
@@ -99,7 +106,13 @@ class MainActivity : ComponentActivity() {
                             downloadSettings = uiState.downloadSettings,
                             onSaveDownloadSettings = { viewModel.saveDownloadSettings(it) },
                             onChangeSubscription = { viewModel.clearSubscription() },
-                            hasSubscription = uiState.hasSubscription
+                            hasSubscription = uiState.hasSubscription,
+                            perAppBypassEnabled = uiState.perAppBypassEnabled,
+                            bypassedPackages = uiState.bypassedPackages,
+                            onTogglePerAppBypass = { viewModel.setPerAppBypassEnabled(it) },
+                            onToggleBypassedPackage = { viewModel.toggleBypassedPackage(it) },
+                            onSelectAllBypassedPackages = { viewModel.selectAllBypassedPackages(it) },
+                            onClearAllBypassedPackages = { viewModel.clearBypassedPackages() }
                         )
                     }
                 }

@@ -31,7 +31,7 @@ import kotlinx.coroutines.launch
 
 data class UiState(
     val language: AppLanguage = AppLanguage.PERSIAN,
-    val themeMode: ThemeMode = ThemeMode.DARK,
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val vpnState: VpnState = VpnState.Disconnected,
     val ipv6Protected: Boolean? = null,
     val trafficStats: TrafficStats = TrafficStats(),
@@ -41,7 +41,9 @@ data class UiState(
     val isLoading: Boolean = false,
     val errorMessage: String? = null,
     val hasSubscription: Boolean = false,
-    val isInitialized: Boolean = false
+    val isInitialized: Boolean = false,
+    val perAppBypassEnabled: Boolean = false,
+    val bypassedPackages: Set<String> = emptySet()
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -62,17 +64,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val cachedTheme = AppSettingsDataStore.getCachedThemeMode(application)
     private val cachedLang = AppSettingsDataStore.getCachedLanguage(application)
     private val cachedHasSub = AppSettingsDataStore.getCachedHasSubscription(application)
+    private val cachedPerAppEnabled = AppSettingsDataStore.getCachedPerAppBypassEnabled(application)
+    private val cachedBypassedPackages = AppSettingsDataStore.getCachedBypassedPackages(application)
     private val _uiState = MutableStateFlow(
         UiState(
             themeMode = cachedTheme,
             language = cachedLang,
             hasSubscription = cachedHasSub,
-            isInitialized = true
+            isInitialized = true,
+            perAppBypassEnabled = cachedPerAppEnabled,
+            bypassedPackages = cachedBypassedPackages
         )
     )
     val uiState: StateFlow<UiState> = _uiState.asStateFlow()
 
     init {
+        VpnTunnelManager.setPerAppBypass(cachedPerAppEnabled, cachedBypassedPackages)
         observeDataStore()
         observeVpnState()
         observeTrafficStats()
@@ -146,8 +153,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     servers = updatedServers,
                     selectedServer = updatedSelected,
                     hasSubscription = prefs.subscriptionUrl.isNotBlank(),
-                    isInitialized = true
+                    isInitialized = true,
+                    perAppBypassEnabled = prefs.perAppBypassEnabled,
+                    bypassedPackages = prefs.bypassedPackages
                 )
+                VpnTunnelManager.setPerAppBypass(prefs.perAppBypassEnabled, prefs.bypassedPackages)
 
                 // 2. Fetch or refresh from network ONLY ONCE on launch (prevents infinite loop & selection overriding)
                 if (prefs.subscriptionUrl.isNotBlank() && !hasDoneInitialRefresh) {
@@ -284,7 +294,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 } else {
                     server
                 }
-                VpnTunnelManager.startVpn(getApplication(), preparedServer)
+                VpnTunnelManager.startVpn(
+                    getApplication(),
+                    preparedServer,
+                    _uiState.value.perAppBypassEnabled,
+                    _uiState.value.bypassedPackages
+                )
             }
         }
     }
@@ -310,13 +325,108 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     } else {
                         server
                     }
-                    VpnTunnelManager.startVpn(context, preparedServer)
+                    VpnTunnelManager.startVpn(
+                        context,
+                        preparedServer,
+                        _uiState.value.perAppBypassEnabled,
+                        _uiState.value.bypassedPackages
+                    )
                 } else {
                     _uiState.value = _uiState.value.copy(errorMessage = "هیچ سروری انتخاب نشده است")
                 }
             }
             is VpnState.Connected, is VpnState.Connecting, is VpnState.Reconnecting -> {
                 VpnTunnelManager.stopVpn(context)
+            }
+        }
+    }
+
+    fun setPerAppBypassEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            dataStore.savePerAppBypassEnabled(enabled)
+            VpnTunnelManager.setPerAppBypass(enabled, _uiState.value.bypassedPackages)
+            if (_uiState.value.vpnState is VpnState.Connected) {
+                _uiState.value.selectedServer?.let { server ->
+                    val currentConfig = _uiState.value.downloadSettings
+                    val prepared = if (XhttpConfigModifier.isEligible(server, currentConfig)) {
+                        XhttpConfigModifier.modify(server, currentConfig)
+                    } else server
+                    VpnTunnelManager.startVpn(
+                        getApplication(),
+                        prepared,
+                        enabled,
+                        _uiState.value.bypassedPackages
+                    )
+                }
+            }
+        }
+    }
+
+    fun toggleBypassedPackage(packageName: String) {
+        viewModelScope.launch {
+            val current = _uiState.value.bypassedPackages.toMutableSet()
+            if (current.contains(packageName)) {
+                current.remove(packageName)
+            } else {
+                current.add(packageName)
+            }
+            dataStore.saveBypassedPackages(current)
+            VpnTunnelManager.setPerAppBypass(_uiState.value.perAppBypassEnabled, current)
+            if (_uiState.value.vpnState is VpnState.Connected && _uiState.value.perAppBypassEnabled) {
+                _uiState.value.selectedServer?.let { server ->
+                    val currentConfig = _uiState.value.downloadSettings
+                    val prepared = if (XhttpConfigModifier.isEligible(server, currentConfig)) {
+                        XhttpConfigModifier.modify(server, currentConfig)
+                    } else server
+                    VpnTunnelManager.startVpn(
+                        getApplication(),
+                        prepared,
+                        true,
+                        current
+                    )
+                }
+            }
+        }
+    }
+
+    fun selectAllBypassedPackages(packages: Set<String>) {
+        viewModelScope.launch {
+            dataStore.saveBypassedPackages(packages)
+            VpnTunnelManager.setPerAppBypass(_uiState.value.perAppBypassEnabled, packages)
+            if (_uiState.value.vpnState is VpnState.Connected && _uiState.value.perAppBypassEnabled) {
+                _uiState.value.selectedServer?.let { server ->
+                    val currentConfig = _uiState.value.downloadSettings
+                    val prepared = if (XhttpConfigModifier.isEligible(server, currentConfig)) {
+                        XhttpConfigModifier.modify(server, currentConfig)
+                    } else server
+                    VpnTunnelManager.startVpn(
+                        getApplication(),
+                        prepared,
+                        true,
+                        packages
+                    )
+                }
+            }
+        }
+    }
+
+    fun clearBypassedPackages() {
+        viewModelScope.launch {
+            dataStore.saveBypassedPackages(emptySet())
+            VpnTunnelManager.setPerAppBypass(_uiState.value.perAppBypassEnabled, emptySet())
+            if (_uiState.value.vpnState is VpnState.Connected && _uiState.value.perAppBypassEnabled) {
+                _uiState.value.selectedServer?.let { server ->
+                    val currentConfig = _uiState.value.downloadSettings
+                    val prepared = if (XhttpConfigModifier.isEligible(server, currentConfig)) {
+                        XhttpConfigModifier.modify(server, currentConfig)
+                    } else server
+                    VpnTunnelManager.startVpn(
+                        getApplication(),
+                        prepared,
+                        true,
+                        emptySet()
+                    )
+                }
             }
         }
     }

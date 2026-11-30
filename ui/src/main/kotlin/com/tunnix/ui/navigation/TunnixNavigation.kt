@@ -20,6 +20,7 @@ import com.tunnix.core.models.ThemeMode
 import com.tunnix.core.models.TrafficStats
 import com.tunnix.core.models.VpnState
 import com.tunnix.ui.screens.MainScreen
+import com.tunnix.ui.screens.PerAppScreen
 import com.tunnix.ui.screens.RedeemScreen
 import com.tunnix.ui.screens.SettingsScreen
 import com.tunnix.ui.theme.TunnixStyle
@@ -44,7 +45,13 @@ fun TunnixNavigation(
     downloadSettings: DownloadSettingsConfig = DownloadSettingsConfig.DEFAULT,
     onSaveDownloadSettings: (DownloadSettingsConfig) -> Unit = {},
     onChangeSubscription: () -> Unit = {},
-    hasSubscription: Boolean = false
+    hasSubscription: Boolean = false,
+    perAppBypassEnabled: Boolean = false,
+    bypassedPackages: Set<String> = emptySet(),
+    onTogglePerAppBypass: (Boolean) -> Unit = {},
+    onToggleBypassedPackage: (String) -> Unit = {},
+    onSelectAllBypassedPackages: (Set<String>) -> Unit = {},
+    onClearAllBypassedPackages: () -> Unit = {}
 ) {
     val navController = rememberNavController()
     val startDestination = if (hasSubscription) "main" else "redeem"
@@ -141,6 +148,22 @@ fun TunnixNavigation(
                     onThemeChange = onThemeChange,
                     downloadSettings = downloadSettings,
                     onSaveDownloadSettings = onSaveDownloadSettings,
+                    perAppBypassEnabled = perAppBypassEnabled,
+                    bypassedPackagesCount = bypassedPackages.size,
+                    onNavigateToPerApp = { navController.navigate("per_app") },
+                    onNavigateBack = { navController.popBackStack() }
+                )
+            }
+
+            composable("per_app") {
+                PerAppScreen(
+                    currentLanguage = language,
+                    perAppBypassEnabled = perAppBypassEnabled,
+                    bypassedPackages = bypassedPackages,
+                    onTogglePerAppBypass = onTogglePerAppBypass,
+                    onTogglePackage = onToggleBypassedPackage,
+                    onSelectAllPackages = onSelectAllBypassedPackages,
+                    onClearAllPackages = onClearAllBypassedPackages,
                     onNavigateBack = { navController.popBackStack() }
                 )
             }
