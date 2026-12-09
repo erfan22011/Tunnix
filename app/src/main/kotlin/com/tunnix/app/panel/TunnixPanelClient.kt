@@ -16,6 +16,9 @@ import com.tunnix.core.models.SubscriptionDomainRules
 import com.tunnix.settings.AppSettingsDataStore
 import com.tunnix.settings.LocalSecurityCipher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -30,6 +33,11 @@ data class PanelAnnouncement(
     val message_body: String = "",
     val type: String = "information",
     val max_displays: Int = 1
+)
+
+data class PanelAccessState(
+    val isRevoked: Boolean = false,
+    val message: String? = null
 )
 
 data class PanelSyncResult(
@@ -52,6 +60,14 @@ class TunnixPanelClient(private val context: Context) {
     private val gson = Gson()
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 
+    private val _accessState = MutableStateFlow(
+        PanelAccessState(
+            isRevoked = prefs.getBoolean(KEY_IS_REVOKED, false),
+            message = prefs.getString(KEY_REVOCATION_MESSAGE, null)
+        )
+    )
+    val accessState: StateFlow<PanelAccessState> = _accessState.asStateFlow()
+
     private val httpClient = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(10, TimeUnit.SECONDS)
@@ -70,8 +86,7 @@ class TunnixPanelClient(private val context: Context) {
         return created
     }
 
-    private fun getDeviceToken(): String? {
-        if (prefs.getBoolean(KEY_IS_REVOKED, false)) return null
+    private fun getRawStoredToken(): String? {
         val raw = prefs.getString(KEY_DEVICE_TOKEN, null) ?: return null
         return if (raw.startsWith(LocalSecurityCipher.ENC_PREFIX)) {
             try {
@@ -84,6 +99,11 @@ class TunnixPanelClient(private val context: Context) {
         }
     }
 
+    private fun getDeviceToken(): String? {
+        if (prefs.getBoolean(KEY_IS_REVOKED, false)) return null
+        return getRawStoredToken()
+    }
+
     private fun saveDeviceToken(token: String) {
         val stored = try {
             LocalSecurityCipher.encrypt(token)
@@ -94,14 +114,53 @@ class TunnixPanelClient(private val context: Context) {
         prefs.edit()
             .putString(KEY_DEVICE_TOKEN, stored)
             .putBoolean(KEY_IS_REVOKED, false)
+            .remove(KEY_REVOCATION_MESSAGE)
             .apply()
+        _accessState.value = PanelAccessState(isRevoked = false, message = null)
     }
 
-    private fun markRevoked() {
+    private fun clearRevoked() {
+        if (prefs.getBoolean(KEY_IS_REVOKED, false)) {
+            prefs.edit()
+                .putBoolean(KEY_IS_REVOKED, false)
+                .remove(KEY_REVOCATION_MESSAGE)
+                .apply()
+        }
+        _accessState.value = PanelAccessState(isRevoked = false, message = null)
+    }
+
+    private fun markRevoked(message: String? = null) {
+        val cleanMsg = message?.trim()?.takeIf { it.isNotEmpty() }
+        // Keep KEY_DEVICE_TOKEN stored so if admin restores access in the panel, syncConfig() can re-verify and unlock
         prefs.edit()
-            .remove(KEY_DEVICE_TOKEN)
             .putBoolean(KEY_IS_REVOKED, true)
+            .putString(KEY_REVOCATION_MESSAGE, cleanMsg)
             .apply()
+        _accessState.value = PanelAccessState(isRevoked = true, message = cleanMsg)
+    }
+
+    private fun handleUnauthorizedResponse(bodyStr: String?) {
+        var code: String? = null
+        var msg: String? = null
+        if (!bodyStr.isNullOrBlank()) {
+            try {
+                val root = gson.fromJson(bodyStr, JsonObject::class.java)
+                val errObj = root?.getAsJsonObject("error")
+                code = errObj?.get("code")?.asString
+                msg = errObj?.get("message")?.asString
+            } catch (_: Throwable) {}
+        }
+        if (code == "INVALID_DEVICE_TOKEN") {
+            // Device was deleted from panel DB; clear token so next sync can re-register cleanly
+            prefs.edit()
+                .remove(KEY_DEVICE_TOKEN)
+                .putBoolean(KEY_IS_REVOKED, false)
+                .remove(KEY_REVOCATION_MESSAGE)
+                .apply()
+            _accessState.value = PanelAccessState(isRevoked = false, message = null)
+        } else {
+            markRevoked(msg)
+        }
     }
 
     private fun loadCachedConfig() {
@@ -168,8 +227,12 @@ class TunnixPanelClient(private val context: Context) {
     }
 
     suspend fun syncConfig(): PanelSyncResult? = withContext(Dispatchers.IO) {
-        if (!ensureRegistered()) return@withContext null
-        val token = getDeviceToken() ?: return@withContext null
+        // If already registered with a stored token (even if revoked), use it so admin restore can unlock
+        var token = getRawStoredToken()
+        if (token.isNullOrBlank()) {
+            if (!ensureRegistered()) return@withContext null
+            token = getRawStoredToken() ?: return@withContext null
+        }
 
         val req = Request.Builder()
             .url("$BASE_URL/app/config")
@@ -179,14 +242,15 @@ class TunnixPanelClient(private val context: Context) {
 
         return@withContext try {
             httpClient.newCall(req).execute().use { res ->
+                val bodyStr = res.body?.string()
                 if (res.code == 401) {
-                    markRevoked()
+                    handleUnauthorizedResponse(bodyStr)
                     return@use null
                 }
-                if (!res.isSuccessful) return@use null
-                val bodyStr = res.body?.string() ?: return@use null
+                if (!res.isSuccessful || bodyStr.isNullOrBlank()) return@use null
                 val root = gson.fromJson(bodyStr, JsonObject::class.java) ?: return@use null
                 if (root.get("success")?.asBoolean != true) return@use null
+                clearRevoked()
                 val data = root.getAsJsonObject("data") ?: return@use null
 
                 // Update dynamic allowed domains
@@ -329,7 +393,7 @@ class TunnixPanelClient(private val context: Context) {
 
         try {
             httpClient.newCall(req).execute().use { res ->
-                if (res.code == 401) markRevoked()
+                if (res.code == 401) handleUnauthorizedResponse(res.body?.string())
             }
         } catch (_: Throwable) {}
     }
@@ -372,7 +436,7 @@ class TunnixPanelClient(private val context: Context) {
 
         try {
             httpClient.newCall(req).execute().use { res ->
-                if (res.code == 401) markRevoked()
+                if (res.code == 401) handleUnauthorizedResponse(res.body?.string())
             }
         } catch (_: Throwable) {}
     }
@@ -408,6 +472,7 @@ class TunnixPanelClient(private val context: Context) {
         private const val KEY_INSTALLATION_ID = "installation_id"
         private const val KEY_DEVICE_TOKEN = "device_token"
         private const val KEY_IS_REVOKED = "device_revoked"
+        private const val KEY_REVOCATION_MESSAGE = "revocation_message"
         private const val KEY_CACHED_DOMAINS = "cached_allowed_domains"
         private const val KEY_CACHED_ROUTING = "cached_routing_config"
         private const val KEY_CACHED_BYPASS_DOMAINS = "cached_bypass_domains"

@@ -50,6 +50,9 @@ data class UiState(
     val perAppBypassEnabled: Boolean = false,
     val bypassedPackages: Set<String> = emptySet(),
     val killSwitchEnabled: Boolean = false,
+    val isAccessRevoked: Boolean = false,
+    val revocationMessage: String? = null,
+    val isCheckingAccess: Boolean = false,
     val updateState: UpdateState = UpdateState.Idle,
     val announcements: List<PanelAnnouncement> = emptyList()
 )
@@ -88,6 +91,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val cachedPerAppEnabled = AppSettingsDataStore.getCachedPerAppBypassEnabled(application)
     private val cachedBypassedPackages = AppSettingsDataStore.getCachedBypassedPackages(application)
     private val cachedKillSwitch = AppSettingsDataStore.getKillSwitchEnabled(application)
+    private val initialAccessState = panelClient.accessState.value
     private val _uiState = MutableStateFlow(
         UiState(
             themeMode = cachedTheme,
@@ -96,7 +100,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             isInitialized = true,
             perAppBypassEnabled = cachedPerAppEnabled,
             bypassedPackages = cachedBypassedPackages,
-            killSwitchEnabled = cachedKillSwitch
+            killSwitchEnabled = cachedKillSwitch,
+            isAccessRevoked = initialAccessState.isRevoked,
+            revocationMessage = initialAccessState.message
         )
     )
     val uiState: StateFlow<UiState> = _uiState.asStateFlow()
@@ -105,11 +111,37 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         VpnTunnelManager.setPerAppBypass(cachedPerAppEnabled, cachedBypassedPackages)
         VpnTunnelManager.killSwitchEnabled = cachedKillSwitch
         observeDataStore()
+        observePanelAccess()
         observeVpnState()
         observeTrafficStats()
         observeNetworkConnectivity()
         syncWithPanel()
         checkForUpdates(silent = true)
+    }
+
+    private fun observePanelAccess() {
+        viewModelScope.launch {
+            panelClient.accessState.collect { access ->
+                _uiState.value = _uiState.value.copy(
+                    isAccessRevoked = access.isRevoked,
+                    revocationMessage = access.message
+                )
+                if (access.isRevoked) {
+                    VpnTunnelManager.stopVpn(getApplication())
+                }
+            }
+        }
+    }
+
+    fun recheckPanelAccess() {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isCheckingAccess = true)
+            try {
+                panelClient.syncConfig()
+            } finally {
+                _uiState.value = _uiState.value.copy(isCheckingAccess = false)
+            }
+        }
     }
 
     private fun syncWithPanel() {

@@ -193,6 +193,8 @@ class TunnixVpnService : VpnService() {
                     val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
                     notificationManager.notify(VpnNotificationHelper.NOTIFICATION_ID, connectedNotification)
 
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     handleError(e.message ?: "خطای پیش‌بینی نشده در برقراری تونل / Unexpected tunnel failure", e)
                 } finally {

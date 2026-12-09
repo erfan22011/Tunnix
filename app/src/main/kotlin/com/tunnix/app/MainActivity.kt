@@ -26,12 +26,16 @@ import androidx.compose.foundation.layout.width
 import androidx.core.view.WindowCompat
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -51,6 +55,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -164,7 +169,85 @@ class MainActivity : ComponentActivity() {
                     color = TunnixStyle.glass.background
                 ) {
                     if (uiState.isInitialized) {
-                        Box(modifier = Modifier.fillMaxSize()) {
+                        if (uiState.isAccessRevoked) {
+                            val isFa = uiState.language == com.tunnix.core.models.AppLanguage.PERSIAN
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(24.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Card(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(24.dp),
+                                    border = BorderStroke(1.5.dp, Color(0xFFE11D48).copy(alpha = 0.5f)),
+                                    colors = CardDefaults.cardColors(
+                                        containerColor = TunnixStyle.glass.cardGlass
+                                    )
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(24.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Block,
+                                            contentDescription = null,
+                                            tint = Color(0xFFE11D48),
+                                            modifier = Modifier.size(56.dp)
+                                        )
+                                        Spacer(modifier = Modifier.height(16.dp))
+                                        Text(
+                                            text = if (isFa) "دسترسی شما به برنامه لغو شد" else "App Access Revoked",
+                                            color = TunnixStyle.glass.textPrimary,
+                                            style = MaterialTheme.typography.titleLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            textAlign = TextAlign.Center
+                                        )
+                                        Spacer(modifier = Modifier.height(10.dp))
+                                        Text(
+                                            text = uiState.revocationMessage?.takeIf { it.isNotBlank() }
+                                                ?: if (isFa) {
+                                                    "دسترسی این دستگاه توسط مدیر غیرفعال شده است. تا زمانی که دسترسی شما دوباره از پنل فعال یا توکن جدید صادر نشود، امکان استفاده از برنامه وجود ندارد."
+                                                } else {
+                                                    "Access for this device has been revoked by the administrator. You cannot use the app until access is restored."
+                                                },
+                                            color = TunnixStyle.glass.textSecondary,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            textAlign = TextAlign.Center
+                                        )
+                                        Spacer(modifier = Modifier.height(24.dp))
+                                        Button(
+                                            onClick = { viewModel.recheckPanelAccess() },
+                                            enabled = !uiState.isCheckingAccess,
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = Color(0xFF00E676),
+                                                contentColor = Color.Black
+                                            ),
+                                            shape = RoundedCornerShape(14.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(48.dp)
+                                        ) {
+                                            if (uiState.isCheckingAccess) {
+                                                CircularProgressIndicator(
+                                                    modifier = Modifier.size(20.dp),
+                                                    strokeWidth = 2.dp,
+                                                    color = Color.Black
+                                                )
+                                            } else {
+                                                Text(
+                                                    text = if (isFa) "بررسی مجدد دسترسی" else "Check Access Again",
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            Box(modifier = Modifier.fillMaxSize()) {
                             TunnixNavigation(
                                 language = uiState.language,
                                 onLanguageChange = { viewModel.changeLanguage(it) },
@@ -344,6 +427,7 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
+                    }
                     }
                 }
             }
