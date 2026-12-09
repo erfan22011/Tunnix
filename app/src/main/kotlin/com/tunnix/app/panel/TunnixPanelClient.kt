@@ -87,7 +87,8 @@ class TunnixPanelClient(private val context: Context) {
         val stored = try {
             LocalSecurityCipher.encrypt(token)
         } catch (_: Throwable) {
-            token
+            // Fail-closed: never persist device_token in plaintext if encryption fails
+            return
         }
         prefs.edit()
             .putString(KEY_DEVICE_TOKEN, stored)
