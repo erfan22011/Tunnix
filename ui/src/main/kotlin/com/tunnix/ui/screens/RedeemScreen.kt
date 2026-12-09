@@ -129,8 +129,11 @@ fun RedeemScreen(
         label = "logo_size"
     )
     val topSpacerHeight by animateDpAsState(
-        targetValue = if (compactMode) 12.dp else 28.dp,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        targetValue = if (compactMode) 12.dp else 44.dp,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
         label = "top_spacer"
     )
     val midSpacerHeight by animateDpAsState(
@@ -244,7 +247,7 @@ fun RedeemScreen(
                 .verticalScroll(scrollState)
                 .padding(horizontal = 24.dp, vertical = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween
+            verticalArrangement = Arrangement.Top
         ) {
             // Top Bar: Theme Switcher & Language Switcher Pill
             Row(

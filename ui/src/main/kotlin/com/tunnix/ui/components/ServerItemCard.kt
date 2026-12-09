@@ -38,10 +38,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -95,17 +96,15 @@ fun ServerItemCard(
         label = "borderRotation"
     )
 
-    val sweepBrush = remember(isSelected) {
-        Brush.sweepGradient(
-            colors = listOf(
-                Color.Transparent,
-                EmeraldGreen.copy(alpha = 0.25f),
-                EmeraldGreen,
-                Color(0xFF69F0AE),
-                EmeraldGreen,
-                EmeraldGreen.copy(alpha = 0.25f),
-                Color.Transparent
-            )
+    val sweepColors = remember {
+        intArrayOf(
+            android.graphics.Color.TRANSPARENT,
+            0x3300E676,
+            0xFF00E676.toInt(),
+            0xFF69F0AE.toInt(),
+            0xFF00E676.toInt(),
+            0x3300E676,
+            android.graphics.Color.TRANSPARENT
         )
     }
 
@@ -138,19 +137,28 @@ fun ServerItemCard(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
             .then(
                 if (isSpecialPort) {
-                    Modifier
-                        .drawBehind {
-                            rotate(degrees = borderRotation) {
-                                drawCircle(
-                                    brush = sweepBrush,
-                                    radius = size.maxDimension
-                                )
-                            }
+                    Modifier.drawWithContent {
+                        drawContent()
+                        val shader = android.graphics.SweepGradient(
+                            size.width / 2f,
+                            size.height / 2f,
+                            sweepColors,
+                            null
+                        )
+                        val matrix = android.graphics.Matrix().apply {
+                            setRotate(borderRotation, size.width / 2f, size.height / 2f)
                         }
-                        .padding(if (isSelected) 2.dp else 1.5.dp)
+                        shader.setLocalMatrix(matrix)
+                        val strokePx = (if (isSelected) 2.2.dp else 1.6.dp).toPx()
+                        val radiusPx = 16.dp.toPx()
+                        drawRoundRect(
+                            brush = ShaderBrush(shader),
+                            cornerRadius = CornerRadius(radiusPx, radiusPx),
+                            style = Stroke(width = strokePx)
+                        )
+                    }
                 } else {
                     Modifier
                 }
@@ -164,7 +172,7 @@ fun ServerItemCard(
                     indication = ripple(bounded = true, color = EmeraldGreen),
                     onClick = onSelect
                 ),
-            shape = RoundedCornerShape(if (isSpecialPort) 14.5.dp else 16.dp),
+            shape = RoundedCornerShape(16.dp),
             borderWidth = animatedBorderWidth,
             borderColor = animatedBorderColor
         ) {
