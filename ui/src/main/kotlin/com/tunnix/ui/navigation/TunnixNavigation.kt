@@ -57,6 +57,8 @@ fun TunnixNavigation(
     onClearAllBypassedPackages: () -> Unit = {},
     killSwitchEnabled: Boolean = false,
     onToggleKillSwitch: (Boolean) -> Unit = {},
+    telemetryEnabled: Boolean = true,
+    onToggleTelemetry: (Boolean) -> Unit = {},
     updateState: UpdateState = UpdateState.Idle,
     onCheckForUpdates: () -> Unit = {},
     onStartUpdateDownload: (AppUpdateInfo) -> Unit = {},
@@ -164,6 +166,8 @@ fun TunnixNavigation(
                     onNavigateToPerApp = { navController.navigate("per_app") },
                     killSwitchEnabled = killSwitchEnabled,
                     onToggleKillSwitch = onToggleKillSwitch,
+                    telemetryEnabled = telemetryEnabled,
+                    onToggleTelemetry = onToggleTelemetry,
                     updateState = updateState,
                     onCheckForUpdates = onCheckForUpdates,
                     onNavigateBack = { navController.popBackStack() }

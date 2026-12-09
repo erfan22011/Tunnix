@@ -13,6 +13,7 @@ import com.tunnix.core.models.RemoteRoutingConfig
 import com.tunnix.core.models.RemoteRoutingHolder
 import com.tunnix.core.models.RemoteSniffingHolder
 import com.tunnix.core.models.SubscriptionDomainRules
+import com.tunnix.settings.AppSettingsDataStore
 import com.tunnix.settings.LocalSecurityCipher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -314,6 +315,7 @@ class TunnixPanelClient(private val context: Context) {
     }
 
     suspend fun sendHeartbeat(vpnStatus: String) = withContext(Dispatchers.IO) {
+        if (!AppSettingsDataStore.isTelemetryEnabled(context)) return@withContext
         val token = getDeviceToken() ?: return@withContext
         val payload = JsonObject().apply {
             addProperty("vpn_status", vpnStatus)
@@ -343,6 +345,7 @@ class TunnixPanelClient(private val context: Context) {
         rawMessage: String,
         latencyMs: Int? = null
     ) = withContext(Dispatchers.IO) {
+        if (!AppSettingsDataStore.isTelemetryEnabled(context)) return@withContext
         val token = getDeviceToken() ?: return@withContext
         val sanitized = sanitizeMessage(rawMessage)
         if (sanitized.length < 2) return@withContext

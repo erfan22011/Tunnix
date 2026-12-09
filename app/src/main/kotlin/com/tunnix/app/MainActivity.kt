@@ -67,6 +67,16 @@ class MainActivity : ComponentActivity() {
 
     private val viewModel: MainViewModel by viewModels()
 
+    override fun onStart() {
+        super.onStart()
+        viewModel.setAppForeground(true)
+    }
+
+    override fun onStop() {
+        viewModel.setAppForeground(false)
+        super.onStop()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -191,6 +201,8 @@ class MainActivity : ComponentActivity() {
                                 onClearAllBypassedPackages = { viewModel.clearBypassedPackages() },
                                 killSwitchEnabled = uiState.killSwitchEnabled,
                                 onToggleKillSwitch = { viewModel.setKillSwitchEnabled(it) },
+                                telemetryEnabled = uiState.telemetryEnabled,
+                                onToggleTelemetry = { viewModel.setTelemetryEnabled(it) },
                                 updateState = uiState.updateState,
                                 onCheckForUpdates = { viewModel.checkForUpdates(silent = false) },
                                 onStartUpdateDownload = { viewModel.startUpdateDownload(it) },

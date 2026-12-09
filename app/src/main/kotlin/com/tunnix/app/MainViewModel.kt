@@ -71,6 +71,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var hasCheckedUpdateInSession: Boolean = false
     private val sessionDismissedAnnouncements = mutableSetOf<String>()
     private var announcementsEnabled: Boolean = true
+    @Volatile
+    private var isAppInForeground: Boolean = true
+
+    fun setAppForeground(inForeground: Boolean) {
+        isAppInForeground = inForeground
+    }
+
+    fun setTelemetryEnabled(enabled: Boolean) {
+        AppSettingsDataStore.setTelemetryEnabled(getApplication(), enabled)
+        _uiState.value = _uiState.value.copy(telemetryEnabled = enabled)
+    }
 
     companion object {
         private const val NETWORK_REFRESH_DEBOUNCE_MS = 60_000L
@@ -130,10 +141,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             } catch (_: Throwable) {}
 
-            // Poll live announcements every 30s while app is open
+            // Poll live announcements every 120s only while app is in foreground
             while (true) {
-                kotlinx.coroutines.delay(30_000L)
-                if (announcementsEnabled && isOnline()) {
+                kotlinx.coroutines.delay(120_000L)
+                if (isAppInForeground && announcementsEnabled && isOnline()) {
                     refreshAnnouncementsNow()
                 }
             }
@@ -259,10 +270,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         TrafficMonitorRepository.startMonitoring(viewModelScope, state.connectedAtMillis)
                         heartbeatJob?.cancel()
                         heartbeatJob = viewModelScope.launch {
-                            panelClient.sendHeartbeat("connected")
-                            while (true) {
-                                kotlinx.coroutines.delay(60_000L)
+                            if (isAppInForeground && _uiState.value.telemetryEnabled) {
                                 panelClient.sendHeartbeat("connected")
+                            }
+                            while (true) {
+                                kotlinx.coroutines.delay(120_000L)
+                                if (isAppInForeground && _uiState.value.telemetryEnabled) {
+                                    panelClient.sendHeartbeat("connected")
+                                }
                             }
                         }
                     }
