@@ -222,22 +222,22 @@ class TunnixVpnService : VpnService() {
                             XrayCoreController.stop()
                         }
                     } finally {
-                        // DO NOT overwrite error state with Disconnected!
-                        if (targetError != null) {
-                            VpnTunnelManager.updateState(targetError)
-                        } else {
-                            VpnTunnelManager.updateState(VpnState.Disconnected)
-                        }
+                        // Only update state, remove foreground notification, and stop service
+                        // if no newer startCommand has superseded this startId.
+                        if (shouldFinalizeStop(stopId, lastStartId)) {
+                            if (targetError != null) {
+                                VpnTunnelManager.updateState(targetError)
+                            } else {
+                                VpnTunnelManager.updateState(VpnState.Disconnected)
+                            }
 
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                            stopForeground(STOP_FOREGROUND_REMOVE)
-                        } else {
-                            @Suppress("DEPRECATION")
-                            stopForeground(true)
-                        }
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                                stopForeground(STOP_FOREGROUND_REMOVE)
+                            } else {
+                                @Suppress("DEPRECATION")
+                                stopForeground(true)
+                            }
 
-                        // Only stop service if no new startCommand has superseded this startId
-                        if (stopId == lastStartId) {
                             stopSelf(stopId)
                         }
                     }
@@ -333,5 +333,11 @@ class TunnixVpnService : VpnService() {
             XrayCoreController.stopSync()
         } catch (_: Exception) {}
         serviceScope.cancel()
+    }
+
+    companion object {
+        internal fun shouldFinalizeStop(stopId: Int, currentLastStartId: Int): Boolean {
+            return stopId == currentLastStartId
+        }
     }
 }

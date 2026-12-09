@@ -66,4 +66,10 @@ class VpnTunnelManagerTest {
         VpnTunnelManager.updateState(VpnState.Error("Crash"))
         assertNull(VpnTunnelManager.isIpv6Supported.value)
     }
+
+    @Test
+    fun `test rapid stop start race guard finalizes only matching startId`() {
+        assertTrue(TunnixVpnService.shouldFinalizeStop(stopId = 5, currentLastStartId = 5))
+        assertFalse(TunnixVpnService.shouldFinalizeStop(stopId = 4, currentLastStartId = 5))
+    }
 }
