@@ -38,7 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ShaderBrush
@@ -85,16 +85,21 @@ fun ServerItemCard(
     val flagEmoji = getFlagEmoji(server.countryCode, server.displayName)
     val isSpecialPort = server.port == 2053 || server.port == 6793
 
-    val rotationTransition = rememberInfiniteTransition(label = "specialPortBorder")
-    val borderRotation by rotationTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "borderRotation"
-    )
+    val borderRotation = if (isSpecialPort) {
+        val rotationTransition = rememberInfiniteTransition(label = "specialPortBorder")
+        val anim by rotationTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 3200, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "borderRotation"
+        )
+        anim
+    } else {
+        0f
+    }
 
     val sweepColors = remember {
         intArrayOf(
@@ -139,25 +144,27 @@ fun ServerItemCard(
             .fillMaxWidth()
             .then(
                 if (isSpecialPort) {
-                    Modifier.drawWithContent {
-                        drawContent()
+                    Modifier.drawWithCache {
                         val shader = android.graphics.SweepGradient(
                             size.width / 2f,
                             size.height / 2f,
                             sweepColors,
                             null
                         )
-                        val matrix = android.graphics.Matrix().apply {
-                            setRotate(borderRotation, size.width / 2f, size.height / 2f)
-                        }
-                        shader.setLocalMatrix(matrix)
-                        val strokePx = (if (isSelected) 2.2.dp else 1.6.dp).toPx()
+                        val matrix = android.graphics.Matrix()
+                        val brush = ShaderBrush(shader)
                         val radiusPx = 16.dp.toPx()
-                        drawRoundRect(
-                            brush = ShaderBrush(shader),
-                            cornerRadius = CornerRadius(radiusPx, radiusPx),
-                            style = Stroke(width = strokePx)
-                        )
+                        onDrawWithContent {
+                            drawContent()
+                            matrix.setRotate(borderRotation, size.width / 2f, size.height / 2f)
+                            shader.setLocalMatrix(matrix)
+                            val strokePx = (if (isSelected) 2.2.dp else 1.6.dp).toPx()
+                            drawRoundRect(
+                                brush = brush,
+                                cornerRadius = CornerRadius(radiusPx, radiusPx),
+                                style = Stroke(width = strokePx)
+                            )
+                        }
                     }
                 } else {
                     Modifier

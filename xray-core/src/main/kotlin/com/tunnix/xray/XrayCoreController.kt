@@ -116,12 +116,13 @@ object XrayCoreController {
 
     private fun stopInternal(): Boolean {
         if (!isCoreRunning.get() && coreController == null) return true
+        // Mark stopped before invoking native stopLoop() so intentional shutdown never fires onUnexpectedShutdown
+        isCoreRunning.set(false)
+        activeConfigJson = null
+        lastUplinkBytes = 0L
+        lastDownlinkBytes = 0L
         return try {
             stopNativeCore()
-            isCoreRunning.set(false)
-            activeConfigJson = null
-            lastUplinkBytes = 0L
-            lastDownlinkBytes = 0L
             true
         } catch (_: Exception) {
             false

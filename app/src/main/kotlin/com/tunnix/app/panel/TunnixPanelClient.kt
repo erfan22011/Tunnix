@@ -315,7 +315,6 @@ class TunnixPanelClient(private val context: Context) {
     }
 
     suspend fun sendHeartbeat(vpnStatus: String) = withContext(Dispatchers.IO) {
-        if (!AppSettingsDataStore.isTelemetryEnabled(context)) return@withContext
         val token = getDeviceToken() ?: return@withContext
         val payload = JsonObject().apply {
             addProperty("vpn_status", vpnStatus)
@@ -345,7 +344,6 @@ class TunnixPanelClient(private val context: Context) {
         rawMessage: String,
         latencyMs: Int? = null
     ) = withContext(Dispatchers.IO) {
-        if (!AppSettingsDataStore.isTelemetryEnabled(context)) return@withContext
         val token = getDeviceToken() ?: return@withContext
         val sanitized = sanitizeMessage(rawMessage)
         if (sanitized.length < 2) return@withContext

@@ -68,8 +68,6 @@ fun SettingsScreen(
     onNavigateToPerApp: () -> Unit = {},
     killSwitchEnabled: Boolean = false,
     onToggleKillSwitch: (Boolean) -> Unit = {},
-    telemetryEnabled: Boolean = true,
-    onToggleTelemetry: (Boolean) -> Unit = {},
     updateState: UpdateState = UpdateState.Idle,
     onCheckForUpdates: () -> Unit = {},
     onNavigateBack: () -> Unit
@@ -341,45 +339,6 @@ fun SettingsScreen(
                 Switch(
                     checked = killSwitchEnabled,
                     onCheckedChange = onToggleKillSwitch,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color.Black,
-                        checkedTrackColor = EmeraldGreen
-                    )
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        // Telemetry Opt-Out & Privacy Notice
-        GlassCard(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = if (isFa) "تله‌متری و گزارش وضعیت ناشناس" else "Anonymous Telemetry & Diagnostics",
-                        color = TunnixStyle.glass.textPrimary,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = if (isFa)
-                            "فقط شناسه نصب تصادفی، نسخه برنامه و کد خطای سانسورشده (بدون IP یا لینک اشتراک) در زمان باز بودن برنامه خارج از تونل ارسال می‌شود"
-                        else
-                            "Sends only random install ID, app version, and sanitized error codes outside the tunnel while app is open (no PII or VPN links)",
-                        color = TunnixStyle.glass.textSecondary,
-                        fontSize = 12.sp
-                    )
-                }
-                Spacer(modifier = Modifier.width(8.dp))
-                Switch(
-                    checked = telemetryEnabled,
-                    onCheckedChange = onToggleTelemetry,
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = Color.Black,
                         checkedTrackColor = EmeraldGreen

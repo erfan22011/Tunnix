@@ -50,7 +50,6 @@ data class UiState(
     val perAppBypassEnabled: Boolean = false,
     val bypassedPackages: Set<String> = emptySet(),
     val killSwitchEnabled: Boolean = false,
-    val telemetryEnabled: Boolean = true,
     val updateState: UpdateState = UpdateState.Idle,
     val announcements: List<PanelAnnouncement> = emptyList()
 )
@@ -78,11 +77,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         isAppInForeground = inForeground
     }
 
-    fun setTelemetryEnabled(enabled: Boolean) {
-        AppSettingsDataStore.setTelemetryEnabled(getApplication(), enabled)
-        _uiState.value = _uiState.value.copy(telemetryEnabled = enabled)
-    }
-
     companion object {
         private const val NETWORK_REFRESH_DEBOUNCE_MS = 60_000L
         private const val UPDATE_PROMPT_INTERVAL_MS = 24L * 60L * 60L * 1000L // Once per day
@@ -94,7 +88,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val cachedPerAppEnabled = AppSettingsDataStore.getCachedPerAppBypassEnabled(application)
     private val cachedBypassedPackages = AppSettingsDataStore.getCachedBypassedPackages(application)
     private val cachedKillSwitch = AppSettingsDataStore.getKillSwitchEnabled(application)
-    private val cachedTelemetry = AppSettingsDataStore.isTelemetryEnabled(application)
     private val _uiState = MutableStateFlow(
         UiState(
             themeMode = cachedTheme,
@@ -103,8 +96,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             isInitialized = true,
             perAppBypassEnabled = cachedPerAppEnabled,
             bypassedPackages = cachedBypassedPackages,
-            killSwitchEnabled = cachedKillSwitch,
-            telemetryEnabled = cachedTelemetry
+            killSwitchEnabled = cachedKillSwitch
         )
     )
     val uiState: StateFlow<UiState> = _uiState.asStateFlow()
@@ -270,12 +262,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         TrafficMonitorRepository.startMonitoring(viewModelScope, state.connectedAtMillis)
                         heartbeatJob?.cancel()
                         heartbeatJob = viewModelScope.launch {
-                            if (isAppInForeground && _uiState.value.telemetryEnabled) {
+                            if (isAppInForeground) {
                                 panelClient.sendHeartbeat("connected")
                             }
                             while (true) {
                                 kotlinx.coroutines.delay(120_000L)
-                                if (isAppInForeground && _uiState.value.telemetryEnabled) {
+                                if (isAppInForeground) {
                                     panelClient.sendHeartbeat("connected")
                                 }
                             }
@@ -409,7 +401,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.value = _uiState.value.copy(selectedServer = server)
         viewModelScope.launch {
             dataStore.saveSelectedServerId(server.id)
-            if (_uiState.value.vpnState is VpnState.Connected) {
+            val vpnState = _uiState.value.vpnState
+            if (vpnState is VpnState.Connected || vpnState is VpnState.Connecting || vpnState is VpnState.Reconnecting) {
                 val currentConfig = _uiState.value.downloadSettings
                 val preparedServer = if (XhttpConfigModifier.isEligible(server, currentConfig)) {
                     XhttpConfigModifier.modify(server, currentConfig)

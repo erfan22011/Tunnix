@@ -201,8 +201,6 @@ class MainActivity : ComponentActivity() {
                                 onClearAllBypassedPackages = { viewModel.clearBypassedPackages() },
                                 killSwitchEnabled = uiState.killSwitchEnabled,
                                 onToggleKillSwitch = { viewModel.setKillSwitchEnabled(it) },
-                                telemetryEnabled = uiState.telemetryEnabled,
-                                onToggleTelemetry = { viewModel.setTelemetryEnabled(it) },
                                 updateState = uiState.updateState,
                                 onCheckForUpdates = { viewModel.checkForUpdates(silent = false) },
                                 onStartUpdateDownload = { viewModel.startUpdateDownload(it) },

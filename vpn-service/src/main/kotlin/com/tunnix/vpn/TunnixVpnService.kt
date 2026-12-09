@@ -115,6 +115,8 @@ class TunnixVpnService : VpnService() {
     ) {
         // Cancel any pending transition to prevent start/stop interleaving races
         transitionJob?.cancel()
+        XrayCoreController.onUnexpectedShutdown = null
+        unregisterNetworkCallback()
         activeServer = server
         VpnTunnelManager.updateState(VpnState.Connecting)
 
@@ -148,13 +150,15 @@ class TunnixVpnService : VpnService() {
                         }
                     }
 
-                    // 4. Establish virtual TUN interface
-                    tunDescriptor = TunInterfaceBuilder.establishTun(
-                        this@TunnixVpnService,
-                        server,
-                        perAppBypassEnabled,
-                        bypassedPackages
-                    )
+                    // 4. Establish virtual TUN interface on IO dispatcher so Connect UI animation stays smooth
+                    tunDescriptor = withContext(Dispatchers.IO) {
+                        TunInterfaceBuilder.establishTun(
+                            this@TunnixVpnService,
+                            server,
+                            perAppBypassEnabled,
+                            bypassedPackages
+                        )
+                    }
                     if (tunDescriptor == null) {
                         handleError("سیستم‌عامل اجازه ایجاد اینترفیس VPN را نداد / System denied TUN establishment")
                         return@withLock
