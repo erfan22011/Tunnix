@@ -65,6 +65,8 @@ fun SettingsScreen(
     perAppBypassEnabled: Boolean = false,
     bypassedPackagesCount: Int = 0,
     onNavigateToPerApp: () -> Unit = {},
+    killSwitchEnabled: Boolean = false,
+    onToggleKillSwitch: (Boolean) -> Unit = {},
     updateState: UpdateState = UpdateState.Idle,
     onCheckForUpdates: () -> Unit = {},
     onNavigateBack: () -> Unit
@@ -301,6 +303,45 @@ fun SettingsScreen(
                     contentDescription = "Navigate to Per-App",
                     tint = TunnixStyle.glass.textSecondary,
                     modifier = Modifier.size(22.dp)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // Kill Switch (Block traffic if tunnel drops with error)
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (isFa) "کلید قطع اضطراری (Kill Switch)" else "Kill Switch (Block on Error)",
+                        color = TunnixStyle.glass.textPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = if (isFa)
+                            "در صورت خطای ناگهانی تونل، تا قطع دستی اتصال، ترافیک مسدود می‌ماند"
+                        else
+                            "Keeps TUN open to block traffic on unexpected tunnel error until disconnected",
+                        color = TunnixStyle.glass.textSecondary,
+                        fontSize = 12.sp
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Switch(
+                    checked = killSwitchEnabled,
+                    onCheckedChange = onToggleKillSwitch,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.Black,
+                        checkedTrackColor = EmeraldGreen
+                    )
                 )
             }
         }

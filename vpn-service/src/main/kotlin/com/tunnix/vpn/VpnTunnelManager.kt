@@ -27,6 +27,9 @@ object VpnTunnelManager {
     private var perAppBypassEnabled: Boolean = false
     private var bypassedPackages: Set<String> = emptySet()
 
+    @Volatile
+    var killSwitchEnabled: Boolean = false
+
     const val ACTION_START = "com.tunnix.vpn.ACTION_START"
     const val ACTION_STOP = "com.tunnix.vpn.ACTION_STOP"
     const val EXTRA_SERVER = "extra_server"

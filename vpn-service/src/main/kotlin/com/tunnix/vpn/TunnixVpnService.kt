@@ -216,14 +216,18 @@ class TunnixVpnService : VpnService() {
         transitionJob = serviceScope.launch {
             withContext(NonCancellable) {
                 serviceMutex.withLock {
+                    val keepTunForKillSwitch = shouldKeepTunForKillSwitch(
+                        targetError,
+                        VpnTunnelManager.killSwitchEnabled
+                    )
                     try {
-                        closeTunSilently()
+                        if (!keepTunForKillSwitch) {
+                            closeTunSilently()
+                        }
                         withContext(Dispatchers.IO) {
                             XrayCoreController.stop()
                         }
                     } finally {
-                        // Only update state, remove foreground notification, and stop service
-                        // if no newer startCommand has superseded this startId.
                         if (shouldFinalizeStop(stopId, lastStartId)) {
                             if (targetError != null) {
                                 VpnTunnelManager.updateState(targetError)
@@ -231,14 +235,15 @@ class TunnixVpnService : VpnService() {
                                 VpnTunnelManager.updateState(VpnState.Disconnected)
                             }
 
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                                stopForeground(STOP_FOREGROUND_REMOVE)
-                            } else {
-                                @Suppress("DEPRECATION")
-                                stopForeground(true)
+                            if (!keepTunForKillSwitch) {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                                    stopForeground(STOP_FOREGROUND_REMOVE)
+                                } else {
+                                    @Suppress("DEPRECATION")
+                                    stopForeground(true)
+                                }
+                                stopSelf(stopId)
                             }
-
-                            stopSelf(stopId)
                         }
                     }
                 }
@@ -338,6 +343,13 @@ class TunnixVpnService : VpnService() {
     companion object {
         internal fun shouldFinalizeStop(stopId: Int, currentLastStartId: Int): Boolean {
             return stopId == currentLastStartId
+        }
+
+        internal fun shouldKeepTunForKillSwitch(
+            targetError: VpnState.Error?,
+            killSwitchEnabled: Boolean
+        ): Boolean {
+            return targetError != null && killSwitchEnabled
         }
     }
 }

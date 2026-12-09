@@ -55,6 +55,8 @@ fun TunnixNavigation(
     onToggleBypassedPackage: (String) -> Unit = {},
     onSelectAllBypassedPackages: (Set<String>) -> Unit = {},
     onClearAllBypassedPackages: () -> Unit = {},
+    killSwitchEnabled: Boolean = false,
+    onToggleKillSwitch: (Boolean) -> Unit = {},
     updateState: UpdateState = UpdateState.Idle,
     onCheckForUpdates: () -> Unit = {},
     onStartUpdateDownload: (AppUpdateInfo) -> Unit = {},
@@ -160,6 +162,8 @@ fun TunnixNavigation(
                     perAppBypassEnabled = perAppBypassEnabled,
                     bypassedPackagesCount = bypassedPackages.size,
                     onNavigateToPerApp = { navController.navigate("per_app") },
+                    killSwitchEnabled = killSwitchEnabled,
+                    onToggleKillSwitch = onToggleKillSwitch,
                     updateState = updateState,
                     onCheckForUpdates = onCheckForUpdates,
                     onNavigateBack = { navController.popBackStack() }

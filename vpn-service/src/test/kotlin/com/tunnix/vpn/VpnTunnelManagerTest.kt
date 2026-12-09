@@ -72,4 +72,12 @@ class VpnTunnelManagerTest {
         assertTrue(TunnixVpnService.shouldFinalizeStop(stopId = 5, currentLastStartId = 5))
         assertFalse(TunnixVpnService.shouldFinalizeStop(stopId = 4, currentLastStartId = 5))
     }
+
+    @Test
+    fun `test kill switch keeps TUN open only on error when enabled`() {
+        val err = VpnState.Error("Core crash")
+        assertFalse(TunnixVpnService.shouldKeepTunForKillSwitch(err, killSwitchEnabled = false))
+        assertFalse(TunnixVpnService.shouldKeepTunForKillSwitch(null, killSwitchEnabled = true))
+        assertTrue(TunnixVpnService.shouldKeepTunForKillSwitch(err, killSwitchEnabled = true))
+    }
 }

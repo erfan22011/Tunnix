@@ -49,6 +49,8 @@ data class UiState(
     val isInitialized: Boolean = false,
     val perAppBypassEnabled: Boolean = false,
     val bypassedPackages: Set<String> = emptySet(),
+    val killSwitchEnabled: Boolean = false,
+    val telemetryEnabled: Boolean = true,
     val updateState: UpdateState = UpdateState.Idle,
     val announcements: List<PanelAnnouncement> = emptyList()
 )
@@ -80,6 +82,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val cachedHasSub = AppSettingsDataStore.getCachedHasSubscription(application)
     private val cachedPerAppEnabled = AppSettingsDataStore.getCachedPerAppBypassEnabled(application)
     private val cachedBypassedPackages = AppSettingsDataStore.getCachedBypassedPackages(application)
+    private val cachedKillSwitch = AppSettingsDataStore.getKillSwitchEnabled(application)
+    private val cachedTelemetry = AppSettingsDataStore.isTelemetryEnabled(application)
     private val _uiState = MutableStateFlow(
         UiState(
             themeMode = cachedTheme,
@@ -87,13 +91,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             hasSubscription = cachedHasSub,
             isInitialized = true,
             perAppBypassEnabled = cachedPerAppEnabled,
-            bypassedPackages = cachedBypassedPackages
+            bypassedPackages = cachedBypassedPackages,
+            killSwitchEnabled = cachedKillSwitch,
+            telemetryEnabled = cachedTelemetry
         )
     )
     val uiState: StateFlow<UiState> = _uiState.asStateFlow()
 
     init {
         VpnTunnelManager.setPerAppBypass(cachedPerAppEnabled, cachedBypassedPackages)
+        VpnTunnelManager.killSwitchEnabled = cachedKillSwitch
         observeDataStore()
         observeVpnState()
         observeTrafficStats()
@@ -504,6 +511,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             VpnTunnelManager.setPerAppBypass(enabled, packages)
         }
+    }
+
+    fun setKillSwitchEnabled(enabled: Boolean) {
+        AppSettingsDataStore.setKillSwitchEnabled(getApplication(), enabled)
+        VpnTunnelManager.killSwitchEnabled = enabled
+        _uiState.value = _uiState.value.copy(killSwitchEnabled = enabled)
     }
 
     fun changeLanguage(language: AppLanguage) {
