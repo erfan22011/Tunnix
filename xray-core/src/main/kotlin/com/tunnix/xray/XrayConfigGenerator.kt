@@ -7,7 +7,9 @@ import com.google.gson.JsonObject
 import com.tunnix.core.models.DownloadSettingsConfig
 import com.tunnix.core.models.NetworkType
 import com.tunnix.core.models.ProtocolType
+import com.tunnix.core.models.RemoteBypassDomainsHolder
 import com.tunnix.core.models.RemoteRoutingHolder
+import com.tunnix.core.models.RemoteSniffingHolder
 import com.tunnix.core.models.SecureVault
 import com.tunnix.core.models.ServerConfig
 
@@ -119,6 +121,17 @@ object XrayConfigGenerator {
                     add(ruleObj)
                 }
 
+                // Remote bypass_domains synced from group feature_settings -> Direct
+                val bypassDomains = RemoteBypassDomainsHolder.domains
+                if (bypassDomains.isNotEmpty()) {
+                    val bypassRule = JsonObject().apply {
+                        addProperty("type", "field")
+                        addProperty("outboundTag", "direct")
+                        add("domain", JsonArray().apply { bypassDomains.forEach { add(it) } })
+                    }
+                    add(bypassRule)
+                }
+
                 // All other TCP/UDP traffic -> Proxy
                 val proxyRule = JsonObject().apply {
                     addProperty("type", "field")
@@ -161,7 +174,7 @@ object XrayConfigGenerator {
             add("settings", settings)
 
             val sniffing = JsonObject().apply {
-                addProperty("enabled", true)
+                addProperty("enabled", RemoteSniffingHolder.enabled)
                 val destOverride = JsonArray().apply {
                     add("http")
                     add("tls")
@@ -187,7 +200,7 @@ object XrayConfigGenerator {
             add("settings", settings)
 
             val sniffing = JsonObject().apply {
-                addProperty("enabled", true)
+                addProperty("enabled", RemoteSniffingHolder.enabled)
                 val destOverride = JsonArray().apply {
                     add("http")
                     add("tls")

@@ -7,9 +7,13 @@ import android.os.Build
 import com.google.gson.Gson
 import com.google.gson.JsonObject
 import com.tunnix.app.BuildConfig
+import com.tunnix.core.models.AppUpdateInfo
+import com.tunnix.core.models.RemoteBypassDomainsHolder
 import com.tunnix.core.models.RemoteRoutingConfig
 import com.tunnix.core.models.RemoteRoutingHolder
+import com.tunnix.core.models.RemoteSniffingHolder
 import com.tunnix.core.models.SubscriptionDomainRules
+import com.tunnix.settings.LocalSecurityCipher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -23,7 +27,8 @@ data class PanelAnnouncement(
     val id: String = "",
     val title: String = "",
     val message_body: String = "",
-    val type: String = "information"
+    val type: String = "information",
+    val max_displays: Int = 1
 )
 
 data class PanelSyncResult(
@@ -64,7 +69,38 @@ class TunnixPanelClient(private val context: Context) {
         return created
     }
 
-    private fun getDeviceToken(): String? = prefs.getString(KEY_DEVICE_TOKEN, null)
+    private fun getDeviceToken(): String? {
+        if (prefs.getBoolean(KEY_IS_REVOKED, false)) return null
+        val raw = prefs.getString(KEY_DEVICE_TOKEN, null) ?: return null
+        return if (raw.startsWith(LocalSecurityCipher.ENC_PREFIX)) {
+            try {
+                LocalSecurityCipher.decrypt(raw)
+            } catch (_: Throwable) {
+                null
+            }
+        } else {
+            raw
+        }
+    }
+
+    private fun saveDeviceToken(token: String) {
+        val stored = try {
+            LocalSecurityCipher.encrypt(token)
+        } catch (_: Throwable) {
+            token
+        }
+        prefs.edit()
+            .putString(KEY_DEVICE_TOKEN, stored)
+            .putBoolean(KEY_IS_REVOKED, false)
+            .apply()
+    }
+
+    private fun markRevoked() {
+        prefs.edit()
+            .remove(KEY_DEVICE_TOKEN)
+            .putBoolean(KEY_IS_REVOKED, true)
+            .apply()
+    }
 
     private fun loadCachedConfig() {
         try {
@@ -82,10 +118,19 @@ class TunnixPanelClient(private val context: Context) {
                     RemoteRoutingHolder.update(routing)
                 }
             }
+            val cachedBypassJson = prefs.getString(KEY_CACHED_BYPASS_DOMAINS, null)
+            if (!cachedBypassJson.isNullOrBlank()) {
+                val list = gson.fromJson(cachedBypassJson, Array<String>::class.java)?.toList()
+                if (list != null) {
+                    RemoteBypassDomainsHolder.domains = list
+                }
+            }
+            RemoteSniffingHolder.enabled = prefs.getBoolean(KEY_CACHED_SNIFFING, true)
         } catch (_: Throwable) {}
     }
 
     suspend fun ensureRegistered(): Boolean = withContext(Dispatchers.IO) {
+        if (prefs.getBoolean(KEY_IS_REVOKED, false)) return@withContext false
         if (!getDeviceToken().isNullOrBlank()) return@withContext true
 
         val payload = JsonObject().apply {
@@ -108,14 +153,11 @@ class TunnixPanelClient(private val context: Context) {
                 if (res.isSuccessful && root?.get("success")?.asBoolean == true) {
                     val token = root.getAsJsonObject("data")?.get("device_token")?.asString
                     if (!token.isNullOrBlank()) {
-                        prefs.edit().putString(KEY_DEVICE_TOKEN, token).apply()
+                        saveDeviceToken(token)
                         return@use true
                     }
-                } else if (res.code == 409) {
-                    // Already registered on server without local token -> rotate local installation_id once
-                    val rotated = "inst_${UUID.randomUUID().toString().replace("-", "")}"
-                    prefs.edit().putString(KEY_INSTALLATION_ID, rotated).apply()
                 }
+                // On 409 (already registered/revoked) or other errors, never rotate installation_id to bypass revocation
                 false
             }
         } catch (_: Throwable) {
@@ -136,7 +178,7 @@ class TunnixPanelClient(private val context: Context) {
         return@withContext try {
             httpClient.newCall(req).execute().use { res ->
                 if (res.code == 401) {
-                    prefs.edit().remove(KEY_DEVICE_TOKEN).apply()
+                    markRevoked()
                     return@use null
                 }
                 if (!res.isSuccessful) return@use null
@@ -166,13 +208,60 @@ class TunnixPanelClient(private val context: Context) {
                 val features = data.getAsJsonObject("features")
                 val update = data.getAsJsonObject("update")
 
+                val sniffingEnabled = features?.get("sniffing_enabled")?.asBoolean ?: true
+                RemoteSniffingHolder.enabled = sniffingEnabled
+                prefs.edit().putBoolean(KEY_CACHED_SNIFFING, sniffingEnabled).apply()
+
+                features?.getAsJsonArray("bypass_domains")?.let { arr ->
+                    val bypassList = arr.mapNotNull { it.asString }
+                    RemoteBypassDomainsHolder.domains = bypassList
+                    prefs.edit().putString(KEY_CACHED_BYPASS_DOMAINS, gson.toJson(bypassList)).apply()
+                }
+
                 PanelSyncResult(
                     configVersion = data.get("config_version")?.asInt ?: 1,
                     group = data.get("group")?.asString ?: "default",
                     forceUpdate = update?.get("force_update")?.asBoolean ?: false,
                     minimumVersionCode = update?.get("minimum_version_code")?.asInt ?: 1,
                     announcementsEnabled = features?.get("announcements_enabled")?.asBoolean ?: true,
-                    sniffingEnabled = features?.get("sniffing_enabled")?.asBoolean ?: true
+                    sniffingEnabled = sniffingEnabled
+                )
+            }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    suspend fun fetchLatestVersionFromPanel(): AppUpdateInfo? = withContext(Dispatchers.IO) {
+        val req = Request.Builder()
+            .url("$BASE_URL/app/version?current_version_code=${BuildConfig.VERSION_CODE}")
+            .get()
+            .build()
+
+        return@withContext try {
+            httpClient.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) return@use null
+                val bodyStr = res.body?.string() ?: return@use null
+                val root = gson.fromJson(bodyStr, JsonObject::class.java) ?: return@use null
+                if (root.get("success")?.asBoolean != true) return@use null
+                val data = root.getAsJsonObject("data") ?: return@use null
+                val updateAvailable = data.get("update_available")?.asBoolean ?: false
+                val forceUpdate = data.get("force_update")?.asBoolean ?: false
+                if (!updateAvailable && !forceUpdate) return@use null
+
+                val latest = data.getAsJsonObject("latest_version") ?: return@use null
+                val apkUrl = latest.get("apk_download_url")?.asString?.takeIf { it.startsWith("https://") }
+                    ?: return@use null
+                val versionName = latest.get("version_name")?.asString ?: return@use null
+                val releaseNotes = latest.get("release_notes")?.asString ?: ""
+
+                AppUpdateInfo(
+                    versionName = versionName,
+                    tagName = "v$versionName",
+                    releaseNotes = releaseNotes,
+                    downloadUrl = apkUrl,
+                    apkFileName = "Tunnix-v$versionName.apk",
+                    apkSizeBytes = 0L
                 )
             }
         } catch (_: Throwable) {
@@ -197,7 +286,8 @@ class TunnixPanelClient(private val context: Context) {
                 val arr = root.getAsJsonObject("data")?.getAsJsonArray("announcements") ?: return@use emptyList()
                 arr.mapNotNull { elem ->
                     try {
-                        gson.fromJson(elem, PanelAnnouncement::class.java)
+                        val ann = gson.fromJson(elem, PanelAnnouncement::class.java)
+                        if (ann != null && canDisplayAnnouncement(ann)) ann else null
                     } catch (_: Throwable) {
                         null
                     }
@@ -206,6 +296,19 @@ class TunnixPanelClient(private val context: Context) {
         } catch (_: Throwable) {
             emptyList()
         }
+    }
+
+    fun canDisplayAnnouncement(ann: PanelAnnouncement): Boolean {
+        if (ann.id.isBlank()) return false
+        if (ann.max_displays == 0) return true
+        val shown = prefs.getInt("ann_shown_${ann.id}", 0)
+        return shown < ann.max_displays
+    }
+
+    fun markAnnouncementShown(id: String) {
+        if (id.isBlank()) return
+        val current = prefs.getInt("ann_shown_$id", 0)
+        prefs.edit().putInt("ann_shown_$id", current + 1).apply()
     }
 
     suspend fun sendHeartbeat(vpnStatus: String) = withContext(Dispatchers.IO) {
@@ -222,7 +325,9 @@ class TunnixPanelClient(private val context: Context) {
             .build()
 
         try {
-            httpClient.newCall(req).execute().close()
+            httpClient.newCall(req).execute().use { res ->
+                if (res.code == 401) markRevoked()
+            }
         } catch (_: Throwable) {}
     }
 
@@ -263,7 +368,9 @@ class TunnixPanelClient(private val context: Context) {
             .build()
 
         try {
-            httpClient.newCall(req).execute().close()
+            httpClient.newCall(req).execute().use { res ->
+                if (res.code == 401) markRevoked()
+            }
         } catch (_: Throwable) {}
     }
 
@@ -297,7 +404,10 @@ class TunnixPanelClient(private val context: Context) {
         private const val PREFS_NAME = "tunnix_panel_prefs"
         private const val KEY_INSTALLATION_ID = "installation_id"
         private const val KEY_DEVICE_TOKEN = "device_token"
+        private const val KEY_IS_REVOKED = "device_revoked"
         private const val KEY_CACHED_DOMAINS = "cached_allowed_domains"
         private const val KEY_CACHED_ROUTING = "cached_routing_config"
+        private const val KEY_CACHED_BYPASS_DOMAINS = "cached_bypass_domains"
+        private const val KEY_CACHED_SNIFFING = "cached_sniffing_enabled"
     }
 }

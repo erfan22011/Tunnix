@@ -2,6 +2,7 @@ package com.tunnix.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -24,12 +25,15 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -74,6 +78,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tunnix.core.models.AppLanguage
@@ -83,6 +88,7 @@ import com.tunnix.ui.components.TunnixLogo
 import com.tunnix.ui.theme.EmeraldGreen
 import com.tunnix.ui.theme.TunnixStyle
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RedeemScreen(
     currentLanguage: AppLanguage,
@@ -103,6 +109,35 @@ fun RedeemScreen(
 
     val isFa = currentLanguage == AppLanguage.PERSIAN
     val isDark = TunnixStyle.glass.isDark
+    val imeVisible = WindowInsets.isImeVisible
+    val compactMode = imeVisible || isInputFocused
+
+    val logoBoxSize by animateDpAsState(
+        targetValue = if (compactMode) 92.dp else 136.dp,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "logo_box_size"
+    )
+    val logoSize by animateDpAsState(
+        targetValue = if (compactMode) 68.dp else 98.dp,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "logo_size"
+    )
+    val topSpacerHeight by animateDpAsState(
+        targetValue = if (compactMode) 12.dp else 28.dp,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "top_spacer"
+    )
+    val midSpacerHeight by animateDpAsState(
+        targetValue = if (compactMode) 18.dp else 34.dp,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "mid_spacer"
+    )
 
     // Ambient Breathing Animation for Logo Glow
     val infiniteTransition = rememberInfiniteTransition(label = "redeem_ambient")
@@ -200,6 +235,12 @@ fun RedeemScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .animateContentSize(
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                )
                 .verticalScroll(scrollState)
                 .padding(horizontal = 24.dp, vertical = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -269,7 +310,7 @@ fun RedeemScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(28.dp))
+            Spacer(modifier = Modifier.height(topSpacerHeight))
 
             // Center Content: Logo, Title, Slogan, and Soft Input Card
             Column(
@@ -279,11 +320,11 @@ fun RedeemScreen(
                 // Hexagonal Logo with Soft Multi-layer Breathing Glow
                 Box(
                     contentAlignment = Alignment.Center,
-                    modifier = Modifier.size(136.dp)
+                    modifier = Modifier.size(logoBoxSize)
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(130.dp)
+                            .size(logoBoxSize)
                             .scale(pulseScale)
                             .clip(CircleShape)
                             .background(
@@ -296,7 +337,7 @@ fun RedeemScreen(
                                 )
                             )
                     )
-                    TunnixLogo(size = 98.dp)
+                    TunnixLogo(size = logoSize)
                 }
 
                 Spacer(modifier = Modifier.height(18.dp))
@@ -321,7 +362,7 @@ fun RedeemScreen(
                     textAlign = TextAlign.Center
                 )
 
-                Spacer(modifier = Modifier.height(34.dp))
+                Spacer(modifier = Modifier.height(midSpacerHeight))
 
                 // Ultra-soft Glassmorphic Input Container
                 Box(
@@ -359,7 +400,9 @@ fun RedeemScreen(
                             Text(
                                 text = if (isFa) "کد یا لینک سابسکریپشن خود را وارد کنید" else "Enter redeem code or sub link",
                                 color = TunnixStyle.glass.textMuted,
-                                fontSize = 14.sp
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         },
                         leadingIcon = {

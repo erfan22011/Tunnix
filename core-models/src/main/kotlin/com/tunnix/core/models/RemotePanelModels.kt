@@ -28,3 +28,13 @@ object RemoteRoutingHolder {
 
     fun get(): RemoteRoutingConfig? = current
 }
+
+object RemoteSniffingHolder {
+    @Volatile
+    var enabled: Boolean = true
+}
+
+object RemoteBypassDomainsHolder {
+    @Volatile
+    var domains: List<String> = emptyList()
+}

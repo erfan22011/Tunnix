@@ -64,8 +64,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var lastNetworkRefreshTime = 0L
     private var fetchJob: Job? = null
     private var updateDownloadJob: Job? = null
+    private var heartbeatJob: Job? = null
     private var hasDoneInitialRefresh: Boolean = false
     private var hasCheckedUpdateInSession: Boolean = false
+    private val sessionDismissedAnnouncements = mutableSetOf<String>()
+    private var announcementsEnabled: Boolean = true
 
     companion object {
         private const val NETWORK_REFRESH_DEBOUNCE_MS = 60_000L
@@ -104,25 +107,50 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val syncRes = panelClient.syncConfig()
                 if (syncRes != null) {
+                    announcementsEnabled = syncRes.announcementsEnabled
                     panelClient.sendDebugLog(
                         category = "config_sync",
                         severity = "info",
                         errorCode = null,
                         rawMessage = "Synced config v${syncRes.configVersion} for group ${syncRes.group}"
                     )
-                    if (syncRes.announcementsEnabled) {
-                        val list = panelClient.fetchAnnouncements()
-                        _uiState.value = _uiState.value.copy(announcements = list)
+                    if (announcementsEnabled) {
+                        refreshAnnouncementsNow()
+                    }
+                    if (syncRes.forceUpdate || BuildConfig.VERSION_CODE < syncRes.minimumVersionCode) {
+                        checkForUpdates(silent = false)
                     }
                 }
             } catch (_: Throwable) {}
+
+            // Poll live announcements every 30s while app is open
+            while (true) {
+                kotlinx.coroutines.delay(30_000L)
+                if (announcementsEnabled && isOnline()) {
+                    refreshAnnouncementsNow()
+                }
+            }
         }
     }
 
+    private suspend fun refreshAnnouncementsNow() {
+        try {
+            val list = panelClient.fetchAnnouncements()
+                .filter { it.id !in sessionDismissedAnnouncements }
+            if (list.isNotEmpty() && _uiState.value.announcements.isEmpty()) {
+                panelClient.markAnnouncementShown(list.first().id)
+                _uiState.value = _uiState.value.copy(announcements = list)
+            }
+        } catch (_: Throwable) {}
+    }
+
     fun dismissAnnouncement(id: String) {
-        _uiState.value = _uiState.value.copy(
-            announcements = _uiState.value.announcements.filterNot { it.id == id }
-        )
+        sessionDismissedAnnouncements.add(id)
+        val remaining = _uiState.value.announcements.filterNot { it.id == id }
+        if (remaining.isNotEmpty()) {
+            panelClient.markAnnouncementShown(remaining.first().id)
+        }
+        _uiState.value = _uiState.value.copy(announcements = remaining)
     }
 
     private fun isOnline(): Boolean {
@@ -222,16 +250,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 when (state) {
                     is VpnState.Connected -> {
                         TrafficMonitorRepository.startMonitoring(viewModelScope, state.connectedAtMillis)
-                        viewModelScope.launch { panelClient.sendHeartbeat("connected") }
+                        heartbeatJob?.cancel()
+                        heartbeatJob = viewModelScope.launch {
+                            panelClient.sendHeartbeat("connected")
+                            while (true) {
+                                kotlinx.coroutines.delay(60_000L)
+                                panelClient.sendHeartbeat("connected")
+                            }
+                        }
                     }
                     is VpnState.Connecting, is VpnState.Reconnecting -> {
+                        heartbeatJob?.cancel()
                         viewModelScope.launch { panelClient.sendHeartbeat("connecting") }
                     }
                     is VpnState.Disconnected -> {
+                        heartbeatJob?.cancel()
                         TrafficMonitorRepository.stopMonitoring()
                         viewModelScope.launch { panelClient.sendHeartbeat("disconnected") }
                     }
                     is VpnState.Error -> {
+                        heartbeatJob?.cancel()
                         TrafficMonitorRepository.stopMonitoring()
                         viewModelScope.launch {
                             panelClient.sendHeartbeat("disconnected")
@@ -525,6 +563,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.value = _uiState.value.copy(updateState = UpdateState.Checking)
         }
         viewModelScope.launch {
+            val panelUpdate = panelClient.fetchLatestVersionFromPanel()
+            if (panelUpdate != null) {
+                hasCheckedUpdateInSession = true
+                if (silent) {
+                    AppSettingsDataStore.setLastUpdatePromptTime(getApplication(), System.currentTimeMillis())
+                }
+                _uiState.value = _uiState.value.copy(updateState = UpdateState.Available(panelUpdate))
+                return@launch
+            }
+
             val result = AppUpdater.checkLatestRelease(getApplication())
             result.onSuccess { info ->
                 hasCheckedUpdateInSession = true

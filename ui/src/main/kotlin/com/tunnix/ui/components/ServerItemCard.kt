@@ -3,7 +3,12 @@ package com.tunnix.ui.components
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -33,7 +38,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -74,15 +82,45 @@ fun ServerItemCard(
     }
 
     val flagEmoji = getFlagEmoji(server.countryCode, server.displayName)
+    val isSpecialPort = server.port == 2053 || server.port == 6793
+
+    val rotationTransition = rememberInfiniteTransition(label = "specialPortBorder")
+    val borderRotation by rotationTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 3200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "borderRotation"
+    )
+
+    val sweepBrush = remember(isSelected) {
+        Brush.sweepGradient(
+            colors = listOf(
+                Color.Transparent,
+                EmeraldGreen.copy(alpha = 0.25f),
+                EmeraldGreen,
+                Color(0xFF69F0AE),
+                EmeraldGreen,
+                EmeraldGreen.copy(alpha = 0.25f),
+                Color.Transparent
+            )
+        )
+    }
 
     val animatedBorderColor by animateColorAsState(
-        targetValue = if (isSelected) EmeraldGreen.copy(alpha = 0.6f) else TunnixStyle.glass.glassBorder,
+        targetValue = when {
+            isSpecialPort -> Color.Transparent
+            isSelected -> EmeraldGreen.copy(alpha = 0.6f)
+            else -> TunnixStyle.glass.glassBorder
+        },
         animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
         label = "serverCardBorderColor"
     )
 
     val animatedBorderWidth by animateDpAsState(
-        targetValue = if (isSelected) 1.5.dp else 1.dp,
+        targetValue = if (isSpecialPort) 0.dp else if (isSelected) 1.5.dp else 1.dp,
         animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
         label = "serverCardBorderWidth"
     )
@@ -97,18 +135,39 @@ fun ServerItemCard(
         label = "iconBgColor"
     )
 
-    GlassCard(
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = ripple(bounded = true, color = EmeraldGreen),
-                onClick = onSelect
-            ),
-        shape = RoundedCornerShape(16.dp),
-        borderWidth = animatedBorderWidth,
-        borderColor = animatedBorderColor
+            .clip(RoundedCornerShape(16.dp))
+            .then(
+                if (isSpecialPort) {
+                    Modifier
+                        .drawBehind {
+                            rotate(degrees = borderRotation) {
+                                drawCircle(
+                                    brush = sweepBrush,
+                                    radius = size.maxDimension
+                                )
+                            }
+                        }
+                        .padding(if (isSelected) 2.dp else 1.5.dp)
+                } else {
+                    Modifier
+                }
+            )
     ) {
+        GlassCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = ripple(bounded = true, color = EmeraldGreen),
+                    onClick = onSelect
+                ),
+            shape = RoundedCornerShape(if (isSpecialPort) 14.5.dp else 16.dp),
+            borderWidth = animatedBorderWidth,
+            borderColor = animatedBorderColor
+        ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -151,23 +210,6 @@ fun ServerItemCard(
                         modifier = Modifier.weight(1f, fill = false)
                     )
 
-                    if (server.isXhttpModified || server.downloadSettings != null) {
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(EmeraldGreen.copy(alpha = 0.2f))
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                        ) {
-                            Text(
-                                text = "⚡ XHTTP",
-                                color = EmeraldGreen,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-
                     if (server.isTransportUnencrypted) {
                         Spacer(modifier = Modifier.width(6.dp))
                         Box(
@@ -208,6 +250,7 @@ fun ServerItemCard(
                 )
             }
         }
+    }
     }
 }
 

@@ -7,33 +7,51 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.tunnix.app.updater.AppUpdater
 import com.tunnix.core.models.ThemeMode
 import com.tunnix.core.models.UpdateState
@@ -175,37 +193,134 @@ class MainActivity : ComponentActivity() {
 
                             val topAnnouncement = uiState.announcements.firstOrNull()
                             if (topAnnouncement != null) {
-                                Card(
-                                    modifier = Modifier
-                                        .align(Alignment.TopCenter)
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 42.dp),
-                                    colors = CardDefaults.cardColors(
-                                        containerColor = MaterialTheme.colorScheme.primaryContainer
+                                val isFa = uiState.language == com.tunnix.core.models.AppLanguage.PERSIAN
+                                val durationMs = if (topAnnouncement.type == "critical") 8000 else 6000
+                                val progress = remember(topAnnouncement.id) { Animatable(1f) }
+
+                                LaunchedEffect(topAnnouncement.id) {
+                                    progress.animateTo(
+                                        targetValue = 0f,
+                                        animationSpec = tween(durationMillis = durationMs, easing = LinearEasing)
                                     )
+                                    viewModel.dismissAnnouncement(topAnnouncement.id)
+                                }
+
+                                val (accentColor, badgeLabel, iconVector) = when (topAnnouncement.type) {
+                                    "critical" -> Triple(
+                                        Color(0xFFE11D48),
+                                        if (isFa) "بحرانی" else "Critical",
+                                        Icons.Rounded.ErrorOutline
+                                    )
+                                    "warning" -> Triple(
+                                        Color(0xFFD97706),
+                                        if (isFa) "هشدار" else "Warning",
+                                        Icons.Rounded.WarningAmber
+                                    )
+                                    else -> Triple(
+                                        Color(0xFF0284C7),
+                                        if (isFa) "اطلاعیه" else "Information",
+                                        Icons.Rounded.Info
+                                    )
+                                }
+
+                                Dialog(
+                                    onDismissRequest = { viewModel.dismissAnnouncement(topAnnouncement.id) },
+                                    properties = DialogProperties(usePlatformDefaultWidth = false)
                                 ) {
-                                    Row(
+                                    Card(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(12.dp),
-                                        verticalAlignment = Alignment.CenterVertically
+                                            .padding(horizontal = 24.dp),
+                                        shape = RoundedCornerShape(24.dp),
+                                        border = BorderStroke(1.5.dp, accentColor.copy(alpha = 0.55f)),
+                                        colors = CardDefaults.cardColors(
+                                            containerColor = TunnixStyle.glass.cardGlass
+                                        ),
+                                        elevation = CardDefaults.cardElevation(defaultElevation = 16.dp)
                                     ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = topAnnouncement.title,
-                                                style = MaterialTheme.typography.titleSmall,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                            Text(
-                                                text = topAnnouncement.message_body,
-                                                style = MaterialTheme.typography.bodySmall
-                                            )
-                                        }
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        IconButton(onClick = { viewModel.dismissAnnouncement(topAnnouncement.id) }) {
-                                            Icon(
-                                                imageVector = Icons.Default.Close,
-                                                contentDescription = "Dismiss"
+                                        Column(modifier = Modifier.fillMaxWidth()) {
+                                            Column(modifier = Modifier.padding(20.dp)) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.SpaceBetween
+                                                ) {
+                                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                                        Icon(
+                                                            imageVector = iconVector,
+                                                            contentDescription = badgeLabel,
+                                                            tint = accentColor,
+                                                            modifier = Modifier.size(22.dp)
+                                                        )
+                                                        Spacer(modifier = Modifier.width(8.dp))
+                                                        Surface(
+                                                            color = accentColor.copy(alpha = 0.14f),
+                                                            shape = RoundedCornerShape(10.dp)
+                                                        ) {
+                                                            Text(
+                                                                text = badgeLabel,
+                                                                color = accentColor,
+                                                                style = MaterialTheme.typography.labelMedium,
+                                                                fontWeight = FontWeight.Bold,
+                                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                    IconButton(
+                                                        onClick = { viewModel.dismissAnnouncement(topAnnouncement.id) },
+                                                        modifier = Modifier.size(28.dp)
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.Close,
+                                                            contentDescription = "Dismiss",
+                                                            tint = TunnixStyle.glass.textSecondary
+                                                        )
+                                                    }
+                                                }
+
+                                                Spacer(modifier = Modifier.height(12.dp))
+
+                                                Text(
+                                                    text = topAnnouncement.title,
+                                                    color = TunnixStyle.glass.textPrimary,
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+
+                                                Spacer(modifier = Modifier.height(8.dp))
+
+                                                Text(
+                                                    text = topAnnouncement.message_body,
+                                                    color = TunnixStyle.glass.textSecondary,
+                                                    style = MaterialTheme.typography.bodyMedium
+                                                )
+
+                                                Spacer(modifier = Modifier.height(12.dp))
+
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.End
+                                                ) {
+                                                    TextButton(
+                                                        onClick = { viewModel.dismissAnnouncement(topAnnouncement.id) }
+                                                    ) {
+                                                        Text(
+                                                            text = if (isFa) "بستن" else "Close",
+                                                            color = accentColor,
+                                                            fontWeight = FontWeight.SemiBold
+                                                        )
+                                                    }
+                                                }
+                                            }
+
+                                            LinearProgressIndicator(
+                                                progress = { progress.value },
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(4.dp)
+                                                    .clip(RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp)),
+                                                color = accentColor,
+                                                trackColor = accentColor.copy(alpha = 0.15f)
                                             )
                                         }
                                     }
