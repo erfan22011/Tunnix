@@ -2,6 +2,7 @@
 
 # Keep Gson serialization models and data classes
 -keep class com.tunnix.core.models.** { *; }
+-keep class com.tunnix.app.panel.** { *; }
 -keep class * implements java.io.Serializable { *; }
 -keepclassmembers class * {
     @com.google.gson.annotations.SerializedName <fields>;
