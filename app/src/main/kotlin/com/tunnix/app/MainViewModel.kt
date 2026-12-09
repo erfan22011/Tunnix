@@ -11,6 +11,8 @@ import android.net.VpnService
 import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.tunnix.app.panel.PanelAnnouncement
+import com.tunnix.app.panel.TunnixPanelClient
 import com.tunnix.app.updater.AppUpdater
 import com.tunnix.core.models.AppLanguage
 import com.tunnix.core.models.AppUpdateInfo
@@ -47,12 +49,14 @@ data class UiState(
     val isInitialized: Boolean = false,
     val perAppBypassEnabled: Boolean = false,
     val bypassedPackages: Set<String> = emptySet(),
-    val updateState: UpdateState = UpdateState.Idle
+    val updateState: UpdateState = UpdateState.Idle,
+    val announcements: List<PanelAnnouncement> = emptyList()
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val dataStore = AppSettingsDataStore(application)
+    private val panelClient = TunnixPanelClient(application)
     private val fetcher = SubscriptionFetcher()
     private var rawServers: List<ServerConfig> = emptyList()
     private var currentSubscriptionUrl: String = ""
@@ -91,7 +95,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         observeVpnState()
         observeTrafficStats()
         observeNetworkConnectivity()
+        syncWithPanel()
         checkForUpdates(silent = true)
+    }
+
+    private fun syncWithPanel() {
+        viewModelScope.launch {
+            try {
+                val syncRes = panelClient.syncConfig()
+                if (syncRes != null) {
+                    panelClient.sendDebugLog(
+                        category = "config_sync",
+                        severity = "info",
+                        errorCode = null,
+                        rawMessage = "Synced config v${syncRes.configVersion} for group ${syncRes.group}"
+                    )
+                    if (syncRes.announcementsEnabled) {
+                        val list = panelClient.fetchAnnouncements()
+                        _uiState.value = _uiState.value.copy(announcements = list)
+                    }
+                }
+            } catch (_: Throwable) {}
+        }
+    }
+
+    fun dismissAnnouncement(id: String) {
+        _uiState.value = _uiState.value.copy(
+            announcements = _uiState.value.announcements.filterNot { it.id == id }
+        )
     }
 
     private fun isOnline(): Boolean {
@@ -191,11 +222,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 when (state) {
                     is VpnState.Connected -> {
                         TrafficMonitorRepository.startMonitoring(viewModelScope, state.connectedAtMillis)
+                        viewModelScope.launch { panelClient.sendHeartbeat("connected") }
                     }
-                    is VpnState.Disconnected, is VpnState.Error -> {
+                    is VpnState.Connecting -> {
+                        viewModelScope.launch { panelClient.sendHeartbeat("connecting") }
+                    }
+                    is VpnState.Disconnected -> {
                         TrafficMonitorRepository.stopMonitoring()
+                        viewModelScope.launch { panelClient.sendHeartbeat("disconnected") }
                     }
-                    else -> {}
+                    is VpnState.Error -> {
+                        TrafficMonitorRepository.stopMonitoring()
+                        viewModelScope.launch {
+                            panelClient.sendHeartbeat("disconnected")
+                            panelClient.sendDebugLog(
+                                category = "xray_handshake",
+                                severity = "error",
+                                errorCode = "ERR_VPN_STATE",
+                                rawMessage = state.message
+                            )
+                        }
+                    }
                 }
             }
         }

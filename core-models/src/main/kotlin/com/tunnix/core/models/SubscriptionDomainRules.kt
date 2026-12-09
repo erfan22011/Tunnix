@@ -11,7 +11,7 @@ object SubscriptionDomainRules {
     private val TOKEN_REGEX = Regex("^[a-zA-Z0-9_-]{1,256}$")
 
     /**
-     * Allowed root domains and their subdomains.
+     * Allowed root domains and their subdomains (fallback + dynamic panel sync).
      */
     val ALLOWED_DOMAINS = listOf(
         "tootcloud.shop",
@@ -19,6 +19,21 @@ object SubscriptionDomainRules {
         "genus.ir",
         "pelqexa.ir"
     )
+
+    @Volatile
+    private var dynamicAllowedDomains: List<String> = ALLOWED_DOMAINS
+
+    fun updateAllowedDomains(domains: List<String>) {
+        val cleaned = domains
+            .map { it.trim().lowercase() }
+            .filter { it.isNotEmpty() && !it.contains("://") && !it.contains("/") }
+            .distinct()
+        if (cleaned.isNotEmpty()) {
+            dynamicAllowedDomains = cleaned
+        }
+    }
+
+    fun getAllowedDomains(): List<String> = dynamicAllowedDomains
 
     /**
      * Default host and port used when user enters only a subscription key / redeem code.
@@ -54,7 +69,7 @@ object SubscriptionDomainRules {
             }
         }
 
-        return ALLOWED_DOMAINS.any { allowed ->
+        return getAllowedDomains().any { allowed ->
             cleanHost == allowed || cleanHost.endsWith(".$allowed")
         }
     }
@@ -110,7 +125,7 @@ object SubscriptionDomainRules {
         }
 
         // If user typed domain without scheme, prepend https://
-        val hasKnownDomain = ALLOWED_DOMAINS.any { allowed ->
+        val hasKnownDomain = getAllowedDomains().any { allowed ->
             trimmed.startsWith(allowed, ignoreCase = true) || trimmed.contains(".$allowed", ignoreCase = true)
         }
         if (hasKnownDomain && (trimmed.contains("/") || trimmed.contains(":")) && !trimmed.startsWith("https://", ignoreCase = true)) {

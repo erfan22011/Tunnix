@@ -7,6 +7,7 @@ import com.google.gson.JsonObject
 import com.tunnix.core.models.DownloadSettingsConfig
 import com.tunnix.core.models.NetworkType
 import com.tunnix.core.models.ProtocolType
+import com.tunnix.core.models.RemoteRoutingHolder
 import com.tunnix.core.models.SecureVault
 import com.tunnix.core.models.ServerConfig
 
@@ -68,11 +69,13 @@ object XrayConfigGenerator {
         }
         root.add("dns", dns)
 
-        // 5. Routing rules
+        // 5. Routing rules (with optional 3x-ui style remote rules from Tunnix Central Panel)
+        val remoteRouting = RemoteRoutingHolder.get()
         val routing = JsonObject().apply {
-            // "AsIs" prevents blocking on blocked port 53 upstream DNS queries in restrictive networks
-            // and allows Go's native Dual-Stack Happy Eyeballs (IPv6 + IPv4 fallback) on subdomains
-            addProperty("domainStrategy", "AsIs")
+            val strategy = remoteRouting?.domainStrategy?.takeIf {
+                it == "AsIs" || it == "IPIfNonMatch" || it == "IPOnDemand"
+            } ?: "AsIs"
+            addProperty("domainStrategy", strategy)
             val rulesArray = JsonArray().apply {
                 // Private IPs (IPv4 + IPv6) -> Direct
                 val privateRule = JsonObject().apply {
@@ -90,6 +93,31 @@ object XrayConfigGenerator {
                     add("ip", ipArray)
                 }
                 add(privateRule)
+
+                // Remote 3x-ui rules synced from Central Panel
+                remoteRouting?.rules?.filter { it.enabled }?.forEach { r ->
+                    val tag = if (r.outboundTag in listOf("direct", "block", "proxy", "warp")) {
+                        if (r.outboundTag == "warp") "proxy" else r.outboundTag
+                    } else {
+                        "proxy"
+                    }
+                    val ruleObj = JsonObject().apply {
+                        addProperty("type", "field")
+                        addProperty("outboundTag", tag)
+                        r.domain?.takeIf { it.isNotEmpty() }?.let { list ->
+                            add("domain", JsonArray().apply { list.forEach { add(it) } })
+                        }
+                        r.ip?.takeIf { it.isNotEmpty() }?.let { list ->
+                            add("ip", JsonArray().apply { list.forEach { add(it) } })
+                        }
+                        r.port?.takeIf { it.isNotBlank() }?.let { addProperty("port", it) }
+                        r.network?.takeIf { it.isNotBlank() }?.let { addProperty("network", it) }
+                        r.protocol?.takeIf { it.isNotEmpty() }?.let { list ->
+                            add("protocol", JsonArray().apply { list.forEach { add(it) } })
+                        }
+                    }
+                    add(ruleObj)
+                }
 
                 // All other TCP/UDP traffic -> Proxy
                 val proxyRule = JsonObject().apply {
