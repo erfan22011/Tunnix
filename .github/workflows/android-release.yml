@@ -103,6 +103,15 @@ jobs:
           echo "Generated Release Artifacts:"
           ls -lh release-artifacts/
 
+      - name: Extract Release Notes from CHANGELOG.md
+        id: changelog
+        run: |
+          if [ -f CHANGELOG.md ]; then
+            cp CHANGELOG.md /tmp/release-notes.md
+          else
+            echo "Tunnix ${{ github.ref_name }}" > /tmp/release-notes.md
+          fi
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@c95fe1489396fe8a9eb87c0abf8aa5b2ef267fda # v2.2.1
         with:
@@ -111,22 +120,4 @@ jobs:
           prerelease: false
           generate_release_notes: true
           name: "Tunnix ${{ github.ref_name }}"
-          body: |
-            ## Tunnix - Freedom, One Tap Away
-            Official Release **${{ github.ref_name }}**
-
-            > ⚠️ **نکته بسیار مهم برای کاربران:** با توجه به ارتقا و چرخش امنیتی کلید امضای رسمی برنامه به RSA 4096-bit، برای نصب نسخه جدید ${{ github.ref_name }} لازم است **ابتدا نسخه قبلی را از روی گوشی حذف (Uninstall) کرده** و سپس نسخه جدید را نصب فرمایید.
-
-            ### 📦 بسته‌های دانلودی تفکیک‌شده (Download Packages):
-            * **Tunnix-${{ github.ref_name }}-arm64-v8a.apk**: برای تمامی گوشی‌های مدرن اندروید ۶۴ بیتی (بهینه‌ترین و سبک‌ترین نسخه - توصیه شده)
-            * **Tunnix-${{ github.ref_name }}-armeabi-v7a.apk**: برای گوشی‌های قدیمی‌تر اندروید (۳۲ بیتی)
-            * **Tunnix-${{ github.ref_name }}-universal.apk**: نسخه کامل یونیورسال سازگار با تمامی پردازنده‌ها
-
-            ### 🛡️ مهم‌ترین ارتقاها و تغییرات امنیتی و ساختاری (${{ github.ref_name }}):
-            1. **چرخش کلید امضا و ایزولاسیون کامل CI/CD**: امضای رسمی با کلید ۴۰۹۶ بیتی امن و حذف کلیه سکرت‌ها از تاریخچه عمومی ریپازیتوری.
-            2. **مسدودسازی پورت‌های بدون احراز هویت محلی**: غیرفعال‌سازی اینباندهای باز محلی و هدایت ترافیک صرفاً از طریق TUN Interface جهت مقابله با سرقت پروکسی توسط اپلیکیشن‌های محلی.
-            3. **حذف ریشه‌ای گزینه بای‌پس ایران**: عبور ۱۰۰ درصدی تمام ترافیک اینترنت از داخل تونل پروکسی و پاک‌سازی کامل از تمامی لایه‌ها و رابط کاربری.
-            4. **مقابله با SSRF و سرقت سابسکریپشن**: اعمال محدودیت ۲ مگابایت، جلوگیری از ریدایرکت‌های ناامن و اعتبارسنجی دامنه‌ها و توکن‌ها.
-            5. **ارتقای رمزنگاری محلی به معماری Fail-Closed**: پاک‌سازی اطلاعات در صورت خطای احراز اصالت و حذف کلید پیش‌فرض.
-            6. **بهینه‌سازی شبکه و ثبات فریم‌ورک**: تنظیم MTU روی 1400، یکتاسازی سرورها، مقابله با ReDoS و ارتقای مدیریت چرخه حیات سرویس VPN.
-            7. **پایش سلامت و راستی‌آزمایی هسته Xray**: پین‌کردن چک‌سام SHA-256 فایل باینری `libv2ray.aar` و حفظ سازگاری ۱۰۰ درصدی پروتکل‌های VLESS/XHTTP بر روی پورت‌های 2053 و 6793.
+          body_path: /tmp/release-notes.md
