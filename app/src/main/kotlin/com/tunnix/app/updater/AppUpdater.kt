@@ -18,6 +18,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
+import java.net.URI
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
 object AppUpdater {
@@ -295,6 +297,10 @@ object AppUpdater {
     fun installApk(context: Context, apkFile: File): Boolean {
         return try {
             if (!apkFile.exists() || apkFile.length() == 0L) return false
+            if (!verifyDownloadedApk(context, apkFile)) {
+                apkFile.delete()
+                return false
+            }
             val authority = "${context.packageName}.fileprovider"
             val apkUri = FileProvider.getUriForFile(context, authority, apkFile)
             val intent = Intent(Intent.ACTION_VIEW).apply {
@@ -308,10 +314,64 @@ object AppUpdater {
         }
     }
 
+    @Suppress("DEPRECATION")
+    fun verifyDownloadedApk(context: Context, apkFile: File): Boolean {
+        return try {
+            val pm = context.packageManager
+            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                PackageManager.GET_SIGNING_CERTIFICATES
+            } else {
+                PackageManager.GET_SIGNATURES
+            }
+
+            val archiveInfo = pm.getPackageArchiveInfo(apkFile.absolutePath, flags) ?: return false
+            if (archiveInfo.packageName != context.packageName) return false
+
+            val currentInfo = pm.getPackageInfo(context.packageName, flags) ?: return false
+            val archiveVersion = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                archiveInfo.longVersionCode
+            } else {
+                archiveInfo.versionCode.toLong()
+            }
+            val currentVersion = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                currentInfo.longVersionCode
+            } else {
+                currentInfo.versionCode.toLong()
+            }
+            if (archiveVersion <= currentVersion) return false
+
+            val archiveCerts = extractCertHashes(archiveInfo)
+            val currentCerts = extractCertHashes(currentInfo)
+            archiveCerts.isNotEmpty() && archiveCerts == currentCerts
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun extractCertHashes(pkgInfo: android.content.pm.PackageInfo): Set<String> {
+        val sigs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            pkgInfo.signingInfo?.apkContentsSigners
+        } else {
+            pkgInfo.signatures
+        } ?: return emptySet()
+
+        val digest = MessageDigest.getInstance("SHA-256")
+        return sigs.map { sig ->
+            digest.digest(sig.toByteArray()).joinToString("") { "%02x".format(it) }
+        }.toSet()
+    }
+
     fun isAllowedDownloadUrl(url: String): Boolean {
         return try {
-            val uri = Uri.parse(url)
-            uri.scheme.equals("https", ignoreCase = true) && isAllowedHost(uri.host?.lowercase() ?: "")
+            val uri = URI(url)
+            if (!uri.scheme.equals("https", ignoreCase = true)) return false
+            val host = uri.host?.lowercase() ?: return false
+            if (host == "github.com") {
+                val path = uri.rawPath ?: return false
+                return path.startsWith("/erfan22011/Tunnix/releases/")
+            }
+            isAllowedHost(host)
         } catch (_: Throwable) {
             false
         }

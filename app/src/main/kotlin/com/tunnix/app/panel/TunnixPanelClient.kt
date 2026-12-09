@@ -251,7 +251,8 @@ class TunnixPanelClient(private val context: Context) {
                 if (!updateAvailable && !forceUpdate) return@use null
 
                 val latest = data.getAsJsonObject("latest_version") ?: return@use null
-                val apkUrl = latest.get("apk_download_url")?.asString?.takeIf { it.startsWith("https://") }
+                val apkUrl = latest.get("apk_download_url")?.asString
+                    ?.takeIf { com.tunnix.app.updater.AppUpdater.isAllowedDownloadUrl(it) }
                     ?: return@use null
                 val versionName = latest.get("version_name")?.asString ?: return@use null
                 val releaseNotes = latest.get("release_notes")?.asString ?: ""
