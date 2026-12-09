@@ -224,7 +224,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         TrafficMonitorRepository.startMonitoring(viewModelScope, state.connectedAtMillis)
                         viewModelScope.launch { panelClient.sendHeartbeat("connected") }
                     }
-                    is VpnState.Connecting -> {
+                    is VpnState.Connecting, is VpnState.Reconnecting -> {
                         viewModelScope.launch { panelClient.sendHeartbeat("connecting") }
                     }
                     is VpnState.Disconnected -> {
@@ -243,6 +243,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             )
                         }
                     }
+                    else -> {}
                 }
             }
         }
