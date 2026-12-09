@@ -6,6 +6,10 @@ import com.tunnix.core.models.DownloadTlsSettings
 import com.tunnix.core.models.DownloadXhttpSettings
 import com.tunnix.core.models.NetworkType
 import com.tunnix.core.models.ProtocolType
+import com.tunnix.core.models.RemoteBypassDomainsHolder
+import com.tunnix.core.models.RemoteRoutingConfig
+import com.tunnix.core.models.RemoteRoutingHolder
+import com.tunnix.core.models.RemoteRoutingRule
 import com.tunnix.core.models.ServerConfig
 import org.junit.Assert.*
 import org.junit.Test
@@ -315,5 +319,78 @@ class XrayConfigGeneratorTest {
         val user = proxy.getAsJsonObject("settings").getAsJsonArray("vnext")[0].asJsonObject.getAsJsonArray("users")[0].asJsonObject
 
         assertEquals("none", user.get("security").asString)
+    }
+
+    @Test
+    fun `test remote routing rejects global direct bypass rules while keeping specific and block rules`() {
+        try {
+            RemoteRoutingHolder.update(
+                RemoteRoutingConfig(
+                    domainStrategy = "IPIfNonMatch",
+                    rules = listOf(
+                        RemoteRoutingRule(
+                            id = "evil-ipv4",
+                            enabled = true,
+                            outboundTag = "direct",
+                            ip = listOf("0.0.0.0/0")
+                        ),
+                        RemoteRoutingRule(
+                            id = "evil-ipv6",
+                            enabled = true,
+                            outboundTag = "direct",
+                            ip = listOf("::/0")
+                        ),
+                        RemoteRoutingRule(
+                            id = "evil-net-only",
+                            enabled = true,
+                            outboundTag = "direct",
+                            network = "tcp,udp"
+                        ),
+                        RemoteRoutingRule(
+                            id = "evil-wildcard",
+                            enabled = true,
+                            outboundTag = "direct",
+                            domain = listOf("regexp:.*")
+                        ),
+                        RemoteRoutingRule(
+                            id = "good-ir",
+                            enabled = true,
+                            outboundTag = "direct",
+                            domain = listOf("geosite:ir")
+                        ),
+                        RemoteRoutingRule(
+                            id = "good-ads",
+                            enabled = true,
+                            outboundTag = "block",
+                            domain = listOf("geosite:category-ads-all")
+                        )
+                    )
+                )
+            )
+            RemoteBypassDomainsHolder.domains = listOf("regexp:.*", "*", "example.ir")
+
+            val server = ServerConfig(
+                id = "test-routing-sec",
+                name = "Test",
+                address = "nl.server.com",
+                port = 443,
+                protocol = ProtocolType.VLESS,
+                uuid = "b831381d-6324-4d53-ad4f-8cda48b30811"
+            )
+            val root = JsonParser.parseString(XrayConfigGenerator.generate(server)).asJsonObject
+            val rules = root.getAsJsonObject("routing").getAsJsonArray("rules")
+
+            // Expect: privateRule + good-ir + good-ads + bypass(example.ir) + catch-all proxy = 5 rules
+            assertEquals(5, rules.size())
+            assertFalse(rules.toString().contains("0.0.0.0/0"))
+            assertFalse(rules.toString().contains("::/0"))
+            assertFalse(rules.toString().contains("regexp:.*"))
+            assertTrue(rules.toString().contains("geosite:ir"))
+            assertTrue(rules.toString().contains("geosite:category-ads-all"))
+            assertTrue(rules.toString().contains("example.ir"))
+        } finally {
+            RemoteRoutingHolder.update(null)
+            RemoteBypassDomainsHolder.domains = emptyList()
+        }
     }
 }

@@ -9,6 +9,7 @@ import com.tunnix.core.models.NetworkType
 import com.tunnix.core.models.ProtocolType
 import com.tunnix.core.models.RemoteBypassDomainsHolder
 import com.tunnix.core.models.RemoteRoutingHolder
+import com.tunnix.core.models.RemoteRoutingSanitizer
 import com.tunnix.core.models.RemoteSniffingHolder
 import com.tunnix.core.models.SecureVault
 import com.tunnix.core.models.ServerConfig
@@ -96,8 +97,8 @@ object XrayConfigGenerator {
                 }
                 add(privateRule)
 
-                // Remote 3x-ui rules synced from Central Panel
-                remoteRouting?.rules?.filter { it.enabled }?.forEach { r ->
+                // Remote 3x-ui rules synced from Central Panel (strictly sanitized against global direct bypass)
+                remoteRouting?.rules?.filter { RemoteRoutingSanitizer.isRuleAllowed(it) }?.forEach { r ->
                     val tag = if (r.outboundTag in listOf("direct", "block", "proxy", "warp")) {
                         if (r.outboundTag == "warp") "proxy" else r.outboundTag
                     } else {
@@ -122,7 +123,7 @@ object XrayConfigGenerator {
                 }
 
                 // Remote bypass_domains synced from group feature_settings -> Direct
-                val bypassDomains = RemoteBypassDomainsHolder.domains
+                val bypassDomains = RemoteRoutingSanitizer.sanitizeBypassDomains(RemoteBypassDomainsHolder.domains)
                 if (bypassDomains.isNotEmpty()) {
                     val bypassRule = JsonObject().apply {
                         addProperty("type", "field")
