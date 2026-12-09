@@ -260,7 +260,7 @@ class TunnixPanelClient(private val context: Context) {
                     tagName = "v$versionName",
                     releaseNotes = releaseNotes,
                     downloadUrl = apkUrl,
-                    apkFileName = "Tunnix-v$versionName.apk",
+                    assetName = "Tunnix-v$versionName.apk",
                     apkSizeBytes = 0L
                 )
             }
