@@ -26,7 +26,7 @@ class ShadowsocksParserTest {
     @Test
     fun `test SubscriptionParser parses multi-protocol list including Shadowsocks`() {
         val list = """
-            vless://1cd96b76-bf6c-439a-9229-6716d22ff382@ir.jorqino.ir:442?security=tls&type=tcp#Vless1
+            vless://00000000-0000-4000-8000-000000000002@ir.jorqino.ir:442?security=tls&type=tcp#Vless1
             ss://Y2hhY2hhMjAtaWV0Zi1wb2x5MTMwNTpkdW1teV9zc19wYXNzd29yZF8xMjM=@ir.jorqino.ir:443?security=none&type=tcp#SS1
         """.trimIndent()
 

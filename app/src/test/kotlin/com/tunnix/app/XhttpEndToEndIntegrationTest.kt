@@ -28,13 +28,13 @@ class XhttpEndToEndIntegrationTest {
             protocol = protocol,
             network = NetworkType.XHTTP,
             security = "tls",
-            uuid = "03fa381a-21f2-4b75-9b6e-a4595d62106e",
+            uuid = "00000000-0000-4000-8000-000000000001",
             sni = "ovv.genus.ir",
             host = "ovv.genus.ir",
             path = "/xhttp",
             mode = mode,
             extraJson = extraJson,
-            rawUri = "vless://03fa381a-21f2-4b75-9b6e-a4595d62106e@$address:$port?mode=$mode#test"
+            rawUri = "vless://00000000-0000-4000-8000-000000000001@$address:$port?mode=$mode#test"
         )
     }
 

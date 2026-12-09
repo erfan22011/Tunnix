@@ -44,7 +44,7 @@ class XrayConfigGeneratorTest {
             protocol = ProtocolType.VLESS,
             network = NetworkType.XHTTP,
             security = "tls",
-            uuid = "03fa381a-21f2-4b75-9b6e-a4595d62106e",
+            uuid = "00000000-0000-4000-8000-000000000001",
             sni = "ovv.genus.ir",
             host = "ovv.genus.ir",
             path = "/xhttp",
@@ -140,7 +140,7 @@ class XrayConfigGeneratorTest {
             protocol = ProtocolType.VLESS,
             network = NetworkType.TCP,
             security = "tls",
-            uuid = "1cd96b76-bf6c-439a-9229-6716d22ff382",
+            uuid = "00000000-0000-4000-8000-000000000002",
             host = "myket.ir",
             path = "/",
             queryParams = mapOf("headerType" to "http", "host" to "myket.ir")
@@ -208,7 +208,7 @@ class XrayConfigGeneratorTest {
             protocol = ProtocolType.VLESS,
             network = NetworkType.TCP,
             security = "tls",
-            uuid = "03fa381a-21f2-4b75-9b6e-a4595d62106e"
+            uuid = "00000000-0000-4000-8000-000000000001"
         )
 
         val jsonString = XrayConfigGenerator.generate(server)

@@ -26,7 +26,7 @@ class XrayCoreControllerTest {
             protocol = ProtocolType.VLESS,
             network = NetworkType.XHTTP,
             security = "tls",
-            uuid = "03fa381a-21f2-4b75-9b6e-a4595d62106e"
+            uuid = "00000000-0000-4000-8000-000000000001"
         )
 
         val json = XrayConfigGenerator.generate(server)
@@ -59,7 +59,7 @@ class XrayCoreControllerTest {
             protocol = ProtocolType.VLESS,
             network = NetworkType.GRPC,
             security = "reality",
-            uuid = "03fa381a-21f2-4b75-9b6e-a4595d62106e",
+            uuid = "00000000-0000-4000-8000-000000000001",
             sni = "yahoo.com",
             queryParams = mapOf(
                 "pbk" to "abcdef123456",

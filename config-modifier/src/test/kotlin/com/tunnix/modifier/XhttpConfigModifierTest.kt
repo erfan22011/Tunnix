@@ -18,7 +18,7 @@ class XhttpConfigModifierTest {
             protocol = ProtocolType.VLESS,
             network = NetworkType.XHTTP,
             security = "tls",
-            uuid = "03fa381a-21f2-4b75-9b6e-a4595d62106e",
+            uuid = "00000000-0000-4000-8000-000000000001",
             sni = "ovv.genus.ir",
             host = "ovv.genus.ir",
             path = "/xhttp",
@@ -43,8 +43,8 @@ class XhttpConfigModifierTest {
                 "allowInsecure" to "0",
                 "unknownParam" to "magicValue123"
             ),
-            rawUri = "vless://03fa381a-21f2-4b75-9b6e-a4595d62106e@ovv.pelqexa.ir:2053?mode=auto#DIRECT-CDN-Cdn",
-            originalUri = "vless://03fa381a-21f2-4b75-9b6e-a4595d62106e@ovv.pelqexa.ir:2053?mode=auto#DIRECT-CDN-Cdn"
+            rawUri = "vless://00000000-0000-4000-8000-000000000001@ovv.pelqexa.ir:2053?mode=auto#DIRECT-CDN-Cdn",
+            originalUri = "vless://00000000-0000-4000-8000-000000000001@ovv.pelqexa.ir:2053?mode=auto#DIRECT-CDN-Cdn"
         )
     }
 
