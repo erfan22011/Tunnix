@@ -146,7 +146,7 @@ fun SettingsScreen(
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
-                        text = "English",
+                        text = if (isFa) "انگلیسی" else "English",
                         color = TunnixStyle.glass.textPrimary,
                         fontSize = 16.sp
                     )
@@ -167,7 +167,7 @@ fun SettingsScreen(
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
-                        text = "فارسی (Persian)",
+                        text = if (isFa) "فارسی" else "Persian",
                         color = TunnixStyle.glass.textPrimary,
                         fontSize = 16.sp
                     )
@@ -301,38 +301,6 @@ fun SettingsScreen(
                     contentDescription = "Navigate to Per-App",
                     tint = TunnixStyle.glass.textSecondary,
                     modifier = Modifier.size(22.dp)
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(24.dp))
-
-        // Section 4: Traffic Leak Protection Guide & Always-on status
-        Text(
-            text = if (isFa) "امنیت و نشت ترافیک" else "Security & Leak Protection",
-            color = TunnixStyle.glass.textSecondary,
-            fontSize = 14.sp
-        )
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        GlassCard(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text(
-                    text = if (isFa) "راهنمای پیشگیری از نشت ترافیک" else "Traffic Leak Prevention",
-                    color = EmeraldGreen,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = if (isFa)
-                        "قابلیت Always-on VPN در این نسخه به دلیل عدم پردازش رویدادهای سیستمی پشتیبانی نمی‌شود. برای جلوگیری از نشت ترافیک، در دستگاه‌هایی که اینترفیس آنها از IPv6 پشتیبانی نمی‌کند، لطفاً پروتکل APN را در تنظیمات سیم‌کارت بر روی IPv4 تنظیم فرمایید."
-                    else
-                        "Always-on VPN is not supported in this version. To prevent traffic leaks on devices where IPv6 TUN is unsupported, please configure your SIM card APN protocol to IPv4.",
-                    color = TunnixStyle.glass.textSecondary,
-                    fontSize = 13.sp,
-                    lineHeight = 19.sp
                 )
             }
         }
