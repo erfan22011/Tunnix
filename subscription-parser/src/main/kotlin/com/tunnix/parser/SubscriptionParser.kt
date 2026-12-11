@@ -18,14 +18,33 @@ object SubscriptionParser {
             throw SubscriptionParserException.EmptySubscriptionException()
         }
 
+        // Try 3x-ui / Xray JSON subscription first (raw JSON or Base64-encoded JSON)
+        if (XrayJsonSubscriptionParser.looksLikeJson(trimmed)) {
+            val jsonServers = XrayJsonSubscriptionParser.parse(trimmed)
+            if (jsonServers.isEmpty()) {
+                throw SubscriptionParserException.EmptySubscriptionException()
+            }
+            return jsonServers
+        }
+
         // Try Base64 decoding
         var textToParse = trimmed
         val decoded = Base64Helper.decodeToString(trimmed)
-        if (decoded != null && (decoded.contains("vless://", ignoreCase = true) ||
-                    decoded.contains("vmess://", ignoreCase = true) ||
-                    decoded.contains("trojan://", ignoreCase = true) ||
-                    decoded.contains("ss://", ignoreCase = true))) {
-            textToParse = decoded
+        if (decoded != null) {
+            if (XrayJsonSubscriptionParser.looksLikeJson(decoded)) {
+                val jsonServers = XrayJsonSubscriptionParser.parse(decoded)
+                if (jsonServers.isEmpty()) {
+                    throw SubscriptionParserException.EmptySubscriptionException()
+                }
+                return jsonServers
+            }
+            if (decoded.contains("vless://", ignoreCase = true) ||
+                decoded.contains("vmess://", ignoreCase = true) ||
+                decoded.contains("trojan://", ignoreCase = true) ||
+                decoded.contains("ss://", ignoreCase = true)
+            ) {
+                textToParse = decoded
+            }
         }
 
         // Split into lines
