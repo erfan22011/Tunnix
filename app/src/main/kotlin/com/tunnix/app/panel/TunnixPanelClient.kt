@@ -98,7 +98,7 @@ class TunnixPanelClient(private val context: Context) {
     fun getDeviceFingerprintHash(): String {
         val ssaid = try {
             android.provider.Settings.Secure.getString(
-                appContext.contentResolver,
+                context.contentResolver,
                 android.provider.Settings.Secure.ANDROID_ID
             ).orEmpty()
         } catch (_: Throwable) {
