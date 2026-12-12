@@ -1,0 +1,377 @@
+<!doctype html>
+<html lang="fa" dir="rtl" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0e14" />
+  <title>Tunnix — دریافت آخرین نسخه رسمی</title>
+  <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <style>
+    :root{
+      --bg:#0b0e14;--card:#131823;--card2:#182030;--border:rgba(255,255,255,.09);
+      --text:#f8fafc;--muted:#94a3b8;--accent:#10b981;--accent2:#34d399;
+      --accent-soft:rgba(16,185,129,.14);--shadow:0 20px 50px rgba(0,0,0,.45);
+    }
+    html[data-theme="light"]{
+      --bg:#f1f5f9;--card:#ffffff;--card2:#f8fafc;--border:rgba(15,23,42,.09);
+      --text:#0f172a;--muted:#64748b;--accent:#059669;--accent2:#10b981;
+      --accent-soft:rgba(16,185,129,.12);--shadow:0 16px 40px rgba(15,23,42,.08);
+    }
+    *{box-sizing:border-box}
+    body{
+      margin:0;min-height:100svh;font-family:system-ui,-apple-system,Tahoma,sans-serif;
+      background:radial-gradient(circle at 50% 0%,rgba(16,185,129,.14),transparent 52%),var(--bg);
+      color:var(--text);display:flex;align-items:center;justify-content:center;padding:16px;
+      transition:background .25s ease,color .25s ease;
+    }
+    .wrap{width:100%;max-width:460px;animation:fadeUp .35s cubic-bezier(.2,.8,.2,1)}
+    @keyframes fadeUp{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
+    .card{
+      background:var(--card);border:1px solid var(--border);border-radius:24px;
+      padding:22px;box-shadow:var(--shadow);
+    }
+    .topbar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:18px}
+    .brand{display:flex;align-items:center;gap:11px}
+    .brand img{width:42px;height:42px;border-radius:12px}
+    .brand h1{margin:0;font-size:18px;font-weight:800;letter-spacing:-.2px}
+    .brand p{margin:2px 0 0;font-size:11px;color:var(--muted)}
+    .actions{display:flex;gap:6px}
+    .pill-btn{
+      border:1px solid var(--border);background:var(--card2);color:var(--text);
+      border-radius:10px;padding:6px 10px;font-size:11px;font-weight:700;cursor:pointer;
+      transition:transform .15s ease,border-color .15s ease;
+    }
+    .pill-btn:active{transform:scale(.95)}
+    .ver-box{
+      background:var(--card2);border:1px solid var(--border);border-radius:16px;padding:14px;
+      display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;
+    }
+    .ver-badge{
+      display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:999px;
+      background:var(--accent-soft);color:var(--accent2);font-size:12px;font-weight:800;direction:ltr;
+    }
+    .dot{width:7px;height:7px;border-radius:50%;background:var(--accent);box-shadow:0 0 10px var(--accent)}
+    .meta{font-size:11px;color:var(--muted)}
+    .notes{
+      background:var(--card2);border:1px solid var(--border);border-radius:14px;padding:12px 14px;
+      font-size:12px;line-height:1.7;color:var(--muted);max-height:140px;overflow:auto;
+      margin-bottom:16px;white-space:pre-wrap;
+    }
+    .apk-list{display:flex;flex-direction:column;gap:9px}
+    .apk-btn{
+      width:100%;text-align:start;border:1px solid var(--border);background:var(--card2);
+      color:var(--text);border-radius:16px;padding:13px 14px;cursor:pointer;
+      display:flex;align-items:center;justify-content:space-between;gap:10px;
+      transition:transform .16s ease,border-color .2s ease,background .2s ease;
+    }
+    .apk-btn:hover{border-color:var(--accent)}
+    .apk-btn:active{transform:scale(.98)}
+    .apk-btn.primary{
+      background:linear-gradient(135deg,var(--accent),#059669);border-color:transparent;color:#fff;
+      box-shadow:0 10px 26px rgba(16,185,129,.28);
+    }
+    .apk-title{font-size:13px;font-weight:800;display:flex;align-items:center;gap:6px}
+    .apk-sub{font-size:11px;opacity:.82;margin-top:3px;direction:ltr}
+    .tag-rec{
+      font-size:10px;font-weight:800;padding:2px 7px;border-radius:999px;
+      background:rgba(255,255,255,.22);color:#fff;
+    }
+    .progress-box{
+      display:none;margin-top:16px;background:var(--card2);border:1px solid var(--border);
+      border-radius:16px;padding:14px;
+    }
+    .progress-box.show{display:block;animation:fadeUp .22s ease}
+    .p-head{display:flex;justify-content:space-between;font-size:12px;font-weight:700;margin-bottom:8px}
+    .p-track{height:10px;border-radius:999px;background:rgba(148,163,184,.18);overflow:hidden}
+    .p-fill{
+      height:100%;width:0%;border-radius:999px;
+      background:linear-gradient(90deg,var(--accent),#34d399,var(--accent));
+      background-size:200% 100%;animation:shimmer 1.4s linear infinite;
+      transition:width .18s ease;
+    }
+    @keyframes shimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}
+    .p-hint{font-size:11px;color:var(--muted);margin-top:8px;line-height:1.6}
+    .err{
+      background:rgba(239,68,68,.12);border:1px solid rgba(239,68,68,.3);color:#f87171;
+      border-radius:14px;padding:12px;font-size:12px;text-align:center;
+    }
+    .skeleton{height:58px;border-radius:16px;background:var(--card2);opacity:.6;animation:pulse 1.2s infinite}
+    @keyframes pulse{0%,100%{opacity:.45}50%{opacity:.85}}
+    .foot{margin-top:14px;text-align:center;font-size:11px;color:var(--muted)}
+    .install-pwa{
+      margin-top:10px;width:100%;border:1px dashed var(--border);background:transparent;
+      color:var(--muted);border-radius:12px;padding:8px;font-size:11px;font-weight:700;cursor:pointer;
+      display:none;
+    }
+    .install-pwa.show{display:block}
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <section class="card">
+      <div class="topbar">
+        <div class="brand">
+          <img src="./icon.svg" alt="Tunnix" />
+          <div>
+            <h1>Tunnix</h1>
+            <p id="subtitle">مرکز دریافت رسمی آخرین نسخه</p>
+          </div>
+        </div>
+        <div class="actions">
+          <button type="button" class="pill-btn" id="langBtn">EN</button>
+          <button type="button" class="pill-btn" id="themeBtn">☀️</button>
+        </div>
+      </div>
+
+      <div id="content">
+        <div class="skeleton"></div>
+      </div>
+
+      <div class="progress-box" id="progressBox">
+        <div class="p-head">
+          <span id="pLabel">در حال آماده‌سازی دانلود...</span>
+          <span id="pPct" dir="ltr">0%</span>
+        </div>
+        <div class="p-track"><div class="p-fill" id="pFill"></div></div>
+        <div class="p-hint" id="pHint"></div>
+      </div>
+
+      <button type="button" class="install-pwa" id="installPwaBtn">📲 افزودن به صفحه اصلی (PWA)</button>
+      <div class="foot" id="footText">فایل رسمی و امضاشده از مخزن عمومی GitHub</div>
+    </section>
+  </main>
+
+  <script>
+    const API_URL = 'https://api.github.com/repos/erfan22011/Tunnix/releases/latest';
+    const contentEl = document.getElementById('content');
+    const progressBox = document.getElementById('progressBox');
+    const pFill = document.getElementById('pFill');
+    const pPct = document.getElementById('pPct');
+    const pLabel = document.getElementById('pLabel');
+    const pHint = document.getElementById('pHint');
+    const langBtn = document.getElementById('langBtn');
+    const themeBtn = document.getElementById('themeBtn');
+    const installPwaBtn = document.getElementById('installPwaBtn');
+
+    let lang = localStorage.getItem('tunnix_upd_lang') || 'fa';
+    let theme = localStorage.getItem('tunnix_upd_theme') || 'dark';
+    let releaseData = null;
+    let deferredPrompt = null;
+
+    const i18n = {
+      fa: {
+        subtitle: 'مرکز دریافت رسمی آخرین نسخه',
+        latest: 'آخرین نسخه رسمی',
+        published: 'انتشار:',
+        recommended: 'پیشنهادی گوشی شما',
+        arm64: 'نسخه اصلی (گوشی‌های جدید arm64-v8a)',
+        arm32: 'نسخه گوشی‌های قدیمی‌تر (armeabi-v7a)',
+        universal: 'نسخه همه‌کاره (Universal)',
+        downloading: 'در حال دریافت فایل نصب...',
+        browserDl: 'دانلود از طریق مرورگر آغاز شد',
+        installGuide: 'پس از تکمیل دانلود در نوار اعلان گوشی، روی فایل APK بزنید و Install را انتخاب کنید.',
+        done: 'دانلود کامل شد!',
+        err: 'خطا در دریافت اطلاعات نسخه جدید از گیت‌هاب.',
+        retry: 'تلاش مجدد',
+        foot: 'انتشار رسمی و امضاشده از مخزن عمومی GitHub',
+        pwa: '📲 نصب صفحه به‌روزرسانی (PWA)'
+      },
+      en: {
+        subtitle: 'Official Release Download Center',
+        latest: 'Latest Official Release',
+        published: 'Published:',
+        recommended: 'Recommended',
+        arm64: 'Standard Build (arm64-v8a)',
+        arm32: 'Legacy Devices (armeabi-v7a)',
+        universal: 'Universal APK',
+        downloading: 'Downloading APK...',
+        browserDl: 'Browser download started',
+        installGuide: 'When download completes in your browser notification bar, tap the APK file and choose Install.',
+        done: 'Download complete!',
+        err: 'Failed to load latest release from GitHub.',
+        retry: 'Retry',
+        foot: 'Signed official build from public GitHub Releases',
+        pwa: '📲 Install Updater App (PWA)'
+      }
+    };
+
+    function applyThemeLang() {
+      document.documentElement.dataset.theme = theme;
+      document.documentElement.lang = lang;
+      document.documentElement.dir = lang === 'fa' ? 'rtl' : 'ltr';
+      langBtn.textContent = lang === 'fa' ? 'EN' : 'فا';
+      themeBtn.textContent = theme === 'dark' ? '☀️' : '🌙';
+      const t = i18n[lang];
+      document.getElementById('subtitle').textContent = t.subtitle;
+      document.getElementById('footText').textContent = t.foot;
+      installPwaBtn.textContent = t.pwa;
+      if (releaseData) renderRelease(releaseData);
+    }
+
+    langBtn.onclick = () => {
+      lang = lang === 'fa' ? 'en' : 'fa';
+      localStorage.setItem('tunnix_upd_lang', lang);
+      applyThemeLang();
+    };
+    themeBtn.onclick = () => {
+      theme = theme === 'dark' ? 'light' : 'dark';
+      localStorage.setItem('tunnix_upd_theme', theme);
+      applyThemeLang();
+    };
+
+    function detectPreferredArch() {
+      const ua = navigator.userAgent.toLowerCase();
+      if (ua.includes('arm64') || ua.includes('aarch64')) return 'arm64-v8a';
+      if (ua.includes('armeabi') || ua.includes('armv7')) return 'armeabi-v7a';
+      return 'arm64-v8a';
+    }
+
+    function fmtMb(bytes) {
+      return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
+    }
+
+    function setProgress(pct, label, hint) {
+      progressBox.classList.add('show');
+      const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+      pFill.style.width = clamped + '%';
+      pPct.textContent = clamped + '%';
+      if (label) pLabel.textContent = label;
+      if (hint !== undefined) pHint.textContent = hint;
+    }
+
+    async function startDownload(asset) {
+      const t = i18n[lang];
+      setProgress(4, t.downloading, t.installGuide);
+      try {
+        const res = await fetch(asset.browser_download_url, { mode: 'cors' });
+        if (!res.ok || !res.body) throw new Error('fallback');
+        const total = Number(res.headers.get('content-length')) || asset.size || 0;
+        const reader = res.body.getReader();
+        const chunks = [];
+        let received = 0;
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          chunks.push(value);
+          received += value.length;
+          if (total > 0) {
+            setProgress((received / total) * 100, `${t.downloading} (${fmtMb(received)} / ${fmtMb(total)})`, t.installGuide);
+          }
+        }
+        const blob = new Blob(chunks, { type: 'application/vnd.android.package-archive' });
+        const blobUrl = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = blobUrl;
+        a.download = asset.name;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 30000);
+        setProgress(100, t.done, t.installGuide);
+      } catch {
+        // Fallback when browser blocks cross-origin binary stream on release-assets.githubusercontent.com
+        let pct = 12;
+        setProgress(pct, t.browserDl, t.installGuide);
+        const timer = setInterval(() => {
+          pct = Math.min(100, pct + 18);
+          setProgress(pct, pct >= 100 ? t.browserDl : t.downloading, t.installGuide);
+          if (pct >= 100) clearInterval(timer);
+        }, 260);
+        const a = document.createElement('a');
+        a.href = asset.browser_download_url;
+        a.download = asset.name;
+        a.rel = 'noopener';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      }
+    }
+
+    function renderRelease(rel) {
+      const t = i18n[lang];
+      const pref = detectPreferredArch();
+      const apks = (rel.assets || []).filter((a) => a.name && a.name.toLowerCase().endsWith('.apk'));
+      const dateStr = rel.published_at
+        ? new Date(rel.published_at).toLocaleDateString(lang === 'fa' ? 'fa-IR' : 'en-US')
+        : '';
+
+      apks.sort((a, b) => {
+        const score = (n) => (n.includes(pref) ? 0 : n.includes('arm64') ? 1 : n.includes('universal') ? 2 : 3);
+        return score(a.name) - score(b.name);
+      });
+
+      const labelFor = (name) => {
+        if (name.includes('arm64-v8a')) return t.arm64;
+        if (name.includes('armeabi-v7a')) return t.arm32;
+        if (name.includes('universal')) return t.universal;
+        return name;
+      };
+
+      const notesText = (rel.body || '').trim();
+      contentEl.innerHTML = `
+        <div class="ver-box">
+          <div>
+            <div style="font-size:12px;font-weight:700">${t.latest}</div>
+            <div class="meta">${t.published} ${dateStr}</div>
+          </div>
+          <div class="ver-badge"><span class="dot"></span>${rel.tag_name || rel.name}</div>
+        </div>
+        ${notesText ? `<div class="notes">${notesText.replace(/</g,'&lt;')}</div>` : ''}
+        <div class="apk-list" id="apkList"></div>
+      `;
+
+      const listEl = document.getElementById('apkList');
+      apks.forEach((asset, idx) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'apk-btn' + (idx === 0 ? ' primary' : '');
+        btn.innerHTML = `
+          <div>
+            <div class="apk-title">
+              ${labelFor(asset.name)}
+              ${idx === 0 ? `<span class="tag-rec">${t.recommended}</span>` : ''}
+            </div>
+            <div class="apk-sub">${asset.name} • ${fmtMb(asset.size || 0)}</div>
+          </div>
+          <span style="font-size:18px">⬇</span>
+        `;
+        btn.onclick = () => startDownload(asset);
+        listEl.appendChild(btn);
+      });
+    }
+
+    async function loadLatest() {
+      const t = i18n[lang];
+      try {
+        const res = await fetch(API_URL, { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        releaseData = await res.json();
+        renderRelease(releaseData);
+      } catch {
+        contentEl.innerHTML = `<div class="err">${t.err}<br><br><button class="pill-btn" onclick="loadLatest()">${t.retry}</button></div>`;
+      }
+    }
+
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredPrompt = e;
+      installPwaBtn.classList.add('show');
+    });
+    installPwaBtn.onclick = async () => {
+      if (!deferredPrompt) return;
+      deferredPrompt.prompt();
+      await deferredPrompt.userChoice;
+      deferredPrompt = null;
+      installPwaBtn.classList.remove('show');
+    };
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    }
+
+    applyThemeLang();
+    loadLatest();
+  </script>
+</body>
+</html>
