@@ -45,13 +45,14 @@ jobs:
       - name: Make Gradle Wrapper Executable
         run: chmod +x gradlew
 
-      - name: Download Xray Core AAR
+      - name: Download & Verify Xray Core AAR
         run: |
           mkdir -p libv2ray
           if [ ! -f libv2ray/libv2ray.aar ]; then
             echo "Downloading libv2ray.aar (Xray native core)..."
-            curl -L -o libv2ray/libv2ray.aar https://github.com/2dust/AndroidLibXrayLite/releases/download/v26.11.9/libv2ray.aar
+            curl -fsSL -o libv2ray/libv2ray.aar https://github.com/2dust/AndroidLibXrayLite/releases/download/v26.11.9/libv2ray.aar
           fi
+          echo "cdfef146218233a31a8b52c8b1016557730d3b63fc121d4c84cacea50e669155  libv2ray/libv2ray.aar" | sha256sum -c -
 
       - name: Build Release APKs with ABI Splits
         env:
@@ -64,6 +65,7 @@ jobs:
 
       - name: Organize, Sign & Verify Release APKs
         env:
+          REF_NAME: ${{ github.ref_name }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
@@ -90,11 +92,11 @@ jobs:
               filename=$(basename "$apk")
               echo "Processing $filename..."
               if [[ "$filename" == *"arm64-v8a"* ]]; then
-                cp "$apk" "release-artifacts/Tunnix-${{ github.ref_name }}-arm64-v8a.apk"
+                cp "$apk" "release-artifacts/Tunnix-${REF_NAME}-arm64-v8a.apk"
               elif [[ "$filename" == *"armeabi-v7a"* ]]; then
-                cp "$apk" "release-artifacts/Tunnix-${{ github.ref_name }}-armeabi-v7a.apk"
+                cp "$apk" "release-artifacts/Tunnix-${REF_NAME}-armeabi-v7a.apk"
               elif [[ "$filename" == *"universal"* ]]; then
-                cp "$apk" "release-artifacts/Tunnix-${{ github.ref_name }}-universal.apk"
+                cp "$apk" "release-artifacts/Tunnix-${REF_NAME}-universal.apk"
               fi
             fi
           done

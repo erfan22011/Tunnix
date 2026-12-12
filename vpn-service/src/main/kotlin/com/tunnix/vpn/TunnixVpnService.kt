@@ -47,6 +47,8 @@ class TunnixVpnService : VpnService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         lastStartId = startId
+        VpnTunnelManager.killSwitchEnabled = getSharedPreferences("tunnix_cached_prefs", Context.MODE_PRIVATE)
+            .getBoolean("cached_kill_switch", VpnTunnelManager.killSwitchEnabled)
         val action = intent?.action ?: return START_NOT_STICKY
 
         when (action) {
@@ -199,7 +201,8 @@ class TunnixVpnService : VpnService() {
                     handleError(e.message ?: "خطای پیش‌بینی نشده در برقراری تونل / Unexpected tunnel failure", e)
                 } finally {
                     // If coroutine was cancelled before completing successfully, clean up opened resources
-                    if (!isActive) {
+                    // unless Kill Switch is active and holding the TUN interface closed-fail
+                    if (!isActive && !VpnTunnelManager.killSwitchEnabled) {
                         withContext(NonCancellable) {
                             closeTunSilently()
                             withContext(Dispatchers.IO) {

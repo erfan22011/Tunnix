@@ -368,8 +368,10 @@ object AppUpdater {
             if (!uri.scheme.equals("https", ignoreCase = true)) return false
             val host = uri.host?.lowercase() ?: return false
             if (host == "github.com") {
-                val path = uri.rawPath ?: return false
-                return path.startsWith("/erfan22011/Tunnix/releases/")
+                val rawPath = uri.rawPath ?: return false
+                if (rawPath.contains("..") || rawPath.contains("%2e", ignoreCase = true)) return false
+                val normPath = uri.normalize().rawPath ?: return false
+                return normPath.startsWith("/erfan22011/Tunnix/releases/")
             }
             isAllowedHost(host)
         } catch (_: Throwable) {

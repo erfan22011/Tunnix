@@ -31,10 +31,28 @@ object RemoteRoutingSanitizer {
         val d = raw.trim().lowercase()
         if (d.isEmpty() || d in BROAD_DOMAINS) return false
         if (d == "domain:." || d == "full:." || d == "keyword:.") return false
-        if (d.startsWith("regexp:") && d.removePrefix("regexp:").trim() in setOf(".*", "^.*$", ".+", "^.+$")) {
-            return false
+        if (d.startsWith("regexp:")) {
+            val body = d.removePrefix("regexp:").trim()
+            if (body.length < 3 || body in setOf(".*", "^.*$", ".+", "^.+$", "[\\s\\S]*", "^[\\s\\S]*$")) {
+                return false
+            }
+            if (body.replace("^", "").replace("$", "").all { it in setOf('.', '*', '+', '?', '(', ')') }) {
+                return false
+            }
         }
         return true
+    }
+
+    private fun isBroadIpRange(raw: String): Boolean {
+        val ip = raw.trim().lowercase()
+        if (ip in BROAD_IPS) return true
+        val slashIdx = ip.indexOf('/')
+        if (slashIdx > 0) {
+            val prefix = ip.substring(slashIdx + 1).toIntOrNull() ?: return true
+            val addr = ip.substring(0, slashIdx)
+            return if (addr.contains(':')) prefix < 16 else prefix < 8
+        }
+        return false
     }
 
     fun isRuleAllowed(rule: RemoteRoutingRule): Boolean {
@@ -48,7 +66,7 @@ object RemoteRoutingSanitizer {
         if (domains.isEmpty() && ips.isEmpty()) return false
 
         // Reject global/catch-all IP ranges
-        if (ips.any { it.lowercase() in BROAD_IPS }) return false
+        if (ips.any { isBroadIpRange(it) }) return false
 
         // Reject catch-all domain matchers
         if (domains.any { !isSafeDomainPattern(it) }) return false

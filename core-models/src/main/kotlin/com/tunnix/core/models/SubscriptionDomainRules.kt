@@ -28,10 +28,24 @@ object SubscriptionDomainRules {
     @Volatile
     private var dynamicSubBaseUrl: String = "https://$DEFAULT_SUB_HOST:$DEFAULT_SUB_PORT"
 
+    private val DOMAIN_LABEL_REGEX = Regex("^(?!-)[a-z0-9-]+(\\.[a-z0-9-]+)+$")
+
+    fun isValidAllowedDomain(domain: String): Boolean {
+        val clean = domain.trim().lowercase()
+        if (clean.length !in 4..253) return false
+        if (!DOMAIN_LABEL_REGEX.matches(clean)) return false
+        val labels = clean.split(".")
+        if (labels.size < 2) return false
+        val tld = labels.last()
+        if (tld.length < 2 || !tld.all { it in 'a'..'z' }) return false
+        if (labels.any { it.isEmpty() || it.startsWith("-") || it.endsWith("-") }) return false
+        return true
+    }
+
     fun updateAllowedDomains(domains: List<String>) {
         val cleaned = domains
             .map { it.trim().lowercase() }
-            .filter { it.isNotEmpty() && !it.contains("://") && !it.contains("/") }
+            .filter { isValidAllowedDomain(it) }
             .distinct()
         if (cleaned.isNotEmpty()) {
             dynamicAllowedDomains = cleaned
@@ -44,11 +58,8 @@ object SubscriptionDomainRules {
         try {
             val uri = URI(trimmed)
             val host = uri.host?.lowercase() ?: return
-            if (host.isBlank()) return
+            if (host.isBlank() || !isHostAllowed(host)) return
             dynamicSubBaseUrl = trimmed
-            if (dynamicAllowedDomains.none { host == it || host.endsWith(".$it") }) {
-                dynamicAllowedDomains = (dynamicAllowedDomains + host).distinct()
-            }
         } catch (_: Exception) {}
     }
 

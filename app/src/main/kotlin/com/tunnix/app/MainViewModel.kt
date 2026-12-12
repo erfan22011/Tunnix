@@ -299,7 +299,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                 panelClient.sendHeartbeat("connected")
                             }
                             while (true) {
-                                kotlinx.coroutines.delay(120_000L)
+                                kotlinx.coroutines.delay(300_000L)
                                 if (isAppInForeground) {
                                     panelClient.sendHeartbeat("connected")
                                 }

@@ -162,7 +162,7 @@ class TunnixPanelClient(private val context: Context) {
                 .remove(KEY_REVOCATION_MESSAGE)
                 .apply()
             _accessState.value = PanelAccessState(isRevoked = false, message = null)
-        } else {
+        } else if (code == "DEVICE_REVOKED" || code == "DEVICE_TOKEN_REVOKED") {
             markRevoked(msg)
         }
     }
@@ -262,14 +262,19 @@ class TunnixPanelClient(private val context: Context) {
                 val rawData = root.getAsJsonObject("data") ?: return@use null
                 val signedJson = rawData.get("signed_config_json")?.asString
                 val configSig = rawData.get("config_signature")?.asString
-                val data = if (!signedJson.isNullOrBlank() && !configSig.isNullOrBlank()) {
-                    if (!verifyConfigSignature(signedJson, configSig)) {
-                        return@use null
-                    }
-                    gson.fromJson(signedJson, JsonObject::class.java) ?: return@use null
-                } else {
-                    rawData
+                if (signedJson.isNullOrBlank() || configSig.isNullOrBlank()) {
+                    return@use null
                 }
+                if (!verifyConfigSignature(signedJson, configSig)) {
+                    return@use null
+                }
+                val data = gson.fromJson(signedJson, JsonObject::class.java) ?: return@use null
+                val issuedAt = data.get("issued_at")?.asLong ?: 0L
+                val lastIssuedAt = prefs.getLong(KEY_LAST_CONFIG_ISSUED_AT, 0L)
+                if (issuedAt <= 0L || issuedAt < lastIssuedAt) {
+                    return@use null
+                }
+                prefs.edit().putLong(KEY_LAST_CONFIG_ISSUED_AT, issuedAt).apply()
 
                 // Update dynamic allowed domains
                 data.getAsJsonArray("allowed_domains")?.let { arr ->
@@ -534,6 +539,7 @@ class TunnixPanelClient(private val context: Context) {
         private const val KEY_REVOCATION_MESSAGE = "revocation_message"
         private const val KEY_CACHED_DOMAINS = "cached_allowed_domains"
         private const val KEY_CACHED_SUB_BASE_URL = "cached_sub_base_url"
+        private const val KEY_LAST_CONFIG_ISSUED_AT = "last_config_issued_at"
         private const val KEY_CACHED_ROUTING = "cached_routing_config"
         private const val KEY_CACHED_BYPASS_DOMAINS = "cached_bypass_domains"
         private const val KEY_CACHED_SNIFFING = "cached_sniffing_enabled"
