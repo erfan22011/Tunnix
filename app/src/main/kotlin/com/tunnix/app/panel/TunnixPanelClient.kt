@@ -92,14 +92,14 @@ class TunnixPanelClient(private val context: Context) {
 
     private fun getRawStoredToken(): String? {
         val raw = prefs.getString(KEY_DEVICE_TOKEN, null) ?: return null
-        return if (raw.startsWith(LocalSecurityCipher.ENC_PREFIX)) {
-            try {
-                LocalSecurityCipher.decrypt(raw)
-            } catch (_: Throwable) {
-                null
-            }
-        } else {
-            raw
+        if (!raw.startsWith(LocalSecurityCipher.ENC_PREFIX)) {
+            prefs.edit().remove(KEY_DEVICE_TOKEN).apply()
+            return null
+        }
+        return try {
+            LocalSecurityCipher.decrypt(raw)
+        } catch (_: Throwable) {
+            null
         }
     }
 
@@ -347,7 +347,7 @@ class TunnixPanelClient(private val context: Context) {
                 val latest = data.getAsJsonObject("latest_version") ?: return@use null
                 val apkUrl = latest.get("apk_download_url")?.asString
                     ?.takeIf { com.tunnix.app.updater.AppUpdater.isAllowedDownloadUrl(it) }
-                    ?: return@use null
+                    ?: com.tunnix.app.updater.AppUpdater.PWA_UPDATE_URL
                 val versionName = latest.get("version_name")?.asString ?: return@use null
                 val releaseNotes = latest.get("release_notes")?.asString ?: ""
 
@@ -357,7 +357,8 @@ class TunnixPanelClient(private val context: Context) {
                     releaseNotes = releaseNotes,
                     downloadUrl = apkUrl,
                     assetName = "Tunnix-v$versionName.apk",
-                    apkSizeBytes = 0L
+                    apkSizeBytes = 0L,
+                    isForced = forceUpdate
                 )
             }
         } catch (_: Throwable) {
@@ -490,6 +491,10 @@ class TunnixPanelClient(private val context: Context) {
             .replace(Regex("\\b(?:https?|vless|vmess|trojan|ss|socks5?)://\\S+", RegexOption.IGNORE_CASE), "[REDACTED_URL]")
             .replace(Regex("\\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\b", RegexOption.IGNORE_CASE), "[REDACTED_UUID]")
             .replace(Regex("\\b\\d{1,3}(?:\\.\\d{1,3}){3}\\b"), "[REDACTED_IP]")
+            .replace(
+                Regex("(?<![A-Fa-f0-9:])(?:(?:[A-Fa-f0-9]{1,4}:){7}[A-Fa-f0-9]{1,4}|(?:[A-Fa-f0-9]{1,4}:){1,7}:|(?:[A-Fa-f0-9]{1,4}:){1,6}:[A-Fa-f0-9]{1,4}|(?:[A-Fa-f0-9]{1,4}:){1,5}(?::[A-Fa-f0-9]{1,4}){1,2}|(?:[A-Fa-f0-9]{1,4}:){1,4}(?::[A-Fa-f0-9]{1,4}){1,3}|(?:[A-Fa-f0-9]{1,4}:){1,3}(?::[A-Fa-f0-9]{1,4}){1,4}|(?:[A-Fa-f0-9]{1,4}:){1,2}(?::[A-Fa-f0-9]{1,4}){1,5}|[A-Fa-f0-9]{1,4}:(?::[A-Fa-f0-9]{1,4}){1,6}|:(?:(?::[A-Fa-f0-9]{1,4}){1,7}|:))(?![A-Fa-f0-9:])"),
+                "[REDACTED_IPV6]"
+            )
             .replace(Regex("\\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}\\b"), "[REDACTED_EMAIL]")
             .trim()
             .take(300)

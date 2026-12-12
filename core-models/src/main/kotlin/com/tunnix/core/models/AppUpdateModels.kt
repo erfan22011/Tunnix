@@ -6,7 +6,8 @@ data class AppUpdateInfo(
     val releaseNotes: String,
     val downloadUrl: String,
     val apkSizeBytes: Long = 0L,
-    val assetName: String = ""
+    val assetName: String = "",
+    val isForced: Boolean = false
 )
 
 sealed class UpdateState {

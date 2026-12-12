@@ -131,33 +131,6 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            var pendingInstallApkPath by rememberSaveable { mutableStateOf<String?>(null) }
-            val installPermissionLauncher = rememberLauncherForActivityResult(
-                contract = ActivityResultContracts.StartActivityForResult()
-            ) {
-                val path = pendingInstallApkPath
-                if (path != null && AppUpdater.canInstallPackages(this)) {
-                    pendingInstallApkPath = null
-                    AppUpdater.installApk(this, File(path))
-                }
-            }
-
-            fun triggerApkInstall(apkPath: String) {
-                if (AppUpdater.canInstallPackages(this)) {
-                    AppUpdater.installApk(this, File(apkPath))
-                } else {
-                    pendingInstallApkPath = apkPath
-                    installPermissionLauncher.launch(AppUpdater.createInstallPermissionIntent(this))
-                }
-            }
-
-            LaunchedEffect(uiState.updateState) {
-                val uState = uiState.updateState
-                if (uState is UpdateState.ReadyToInstall) {
-                    triggerApkInstall(uState.apkFilePath)
-                }
-            }
-
             TunnixTheme(
                 themeMode = uiState.themeMode,
                 language = uiState.language
@@ -286,8 +259,13 @@ class MainActivity : ComponentActivity() {
                                 onToggleKillSwitch = { viewModel.setKillSwitchEnabled(it) },
                                 updateState = uiState.updateState,
                                 onCheckForUpdates = { viewModel.checkForUpdates(silent = false) },
-                                onStartUpdateDownload = { viewModel.startUpdateDownload(it) },
-                                onInstallUpdateApk = { triggerApkInstall(it) },
+                                onStartUpdateDownload = { info ->
+                                    AppUpdater.openUpdatePwa(this@MainActivity)
+                                    if (!info.isForced) {
+                                        viewModel.dismissUpdateDialog()
+                                    }
+                                },
+                                onInstallUpdateApk = {},
                                 onDismissUpdate = { viewModel.dismissUpdateDialog() }
                             )
 

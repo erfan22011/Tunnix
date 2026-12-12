@@ -24,6 +24,31 @@ class AppUpdaterTest {
                 "https://release-assets.githubusercontent.com/github-production-release-asset/123/app.apk"
             )
         )
+        assertTrue(
+            AppUpdater.isAllowedDownloadUrl(
+                "https://erfan22011.github.io/Tunnix/"
+            )
+        )
+        assertFalse(
+            AppUpdater.isAllowedDownloadUrl(
+                "https://erfan22011.github.io/other/"
+            )
+        )
+        assertFalse(
+            AppUpdater.isAllowedDownloadUrl(
+                "https://attacker.github.io/Tunnix/"
+            )
+        )
+        assertFalse(
+            AppUpdater.isAllowedDownloadUrl(
+                "https://gist.github.com/erfan22011/Tunnix/releases/test"
+            )
+        )
+        assertFalse(
+            AppUpdater.isAllowedDownloadUrl(
+                "https://evil.erfan22011.github.io/Tunnix/"
+            )
+        )
 
         // Reject other GitHub repositories & non-HTTPS
         assertFalse(

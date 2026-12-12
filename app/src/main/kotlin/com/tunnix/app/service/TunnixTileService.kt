@@ -82,8 +82,9 @@ class TunnixTileService : TileService() {
                     return
                 }
 
-                // 2. Ensure cached remote routing/bypass rules are loaded even in a cold-started Tile process
+                // 2. Ensure cached remote routing/bypass rules & Kill Switch are loaded even in a cold-started Tile process
                 TunnixPanelClient(applicationContext)
+                VpnTunnelManager.killSwitchEnabled = AppSettingsDataStore.getKillSwitchEnabled(this)
                 // Check if active server is already in memory
                 val activeServer = VpnTunnelManager.getActiveServer()
                 if (activeServer != null) {

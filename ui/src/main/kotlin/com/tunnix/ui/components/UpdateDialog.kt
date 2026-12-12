@@ -63,15 +63,18 @@ fun UpdateDialog(
 
     if (!showDialog) return
 
+    val isForcedUpdate = updateState is UpdateState.Available && updateState.info.isForced
+    val canDismiss = updateState !is UpdateState.Downloading && !isForcedUpdate
+
     Dialog(
         onDismissRequest = {
-            if (updateState !is UpdateState.Downloading) {
+            if (canDismiss) {
                 onDismiss()
             }
         },
         properties = DialogProperties(
-            dismissOnBackPress = updateState !is UpdateState.Downloading,
-            dismissOnClickOutside = updateState !is UpdateState.Downloading
+            dismissOnBackPress = canDismiss,
+            dismissOnClickOutside = canDismiss
         )
     ) {
         AnimatedVisibility(
@@ -179,13 +182,15 @@ fun UpdateDialog(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.End
                     ) {
-                        TextButton(onClick = onDismiss) {
-                            Text(
-                                text = if (isFa) "یادآوری فردا" else "Remind Later",
-                                color = TunnixStyle.glass.textSecondary
-                            )
+                        if (!isForcedUpdate) {
+                            TextButton(onClick = onDismiss) {
+                                Text(
+                                    text = if (isFa) "یادآوری فردا" else "Remind Later",
+                                    color = TunnixStyle.glass.textSecondary
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
                         }
-                        Spacer(modifier = Modifier.width(8.dp))
                         Button(
                             onClick = { onStartDownload(updateState.info) },
                             colors = ButtonDefaults.buttonColors(
@@ -195,7 +200,7 @@ fun UpdateDialog(
                             shape = RoundedCornerShape(12.dp)
                         ) {
                             Text(
-                                text = if (isFa) "دانلود و نصب" else "Download & Install",
+                                text = if (isFa) "دریافت و نصب از صفحه وب" else "Open Download Page",
                                 fontWeight = FontWeight.SemiBold
                             )
                         }

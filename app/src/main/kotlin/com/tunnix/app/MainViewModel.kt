@@ -68,7 +68,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var lastNetworkRefreshTime = 0L
     private var fetchJob: Job? = null
-    private var updateDownloadJob: Job? = null
     private var heartbeatJob: Job? = null
     private var hasDoneInitialRefresh: Boolean = false
     private var hasCheckedUpdateInSession: Boolean = false
@@ -558,6 +557,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         AppSettingsDataStore.setKillSwitchEnabled(getApplication(), enabled)
         VpnTunnelManager.killSwitchEnabled = enabled
         _uiState.value = _uiState.value.copy(killSwitchEnabled = enabled)
+        if (!enabled && VpnTunnelManager.vpnState.value is VpnState.Error) {
+            VpnTunnelManager.stopVpn(getApplication())
+        }
     }
 
     fun changeLanguage(language: AppLanguage) {
@@ -656,51 +658,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun startUpdateDownload(info: AppUpdateInfo) {
-        updateDownloadJob?.cancel()
-        _uiState.value = _uiState.value.copy(
-            updateState = UpdateState.Downloading(
-                info = info,
-                progress = 0f,
-                downloadedBytes = 0L,
-                totalBytes = info.apkSizeBytes
-            )
-        )
-        updateDownloadJob = viewModelScope.launch {
-            val result = AppUpdater.downloadApk(
-                context = getApplication(),
-                info = info
-            ) { progress, downloaded, total ->
-                _uiState.value = _uiState.value.copy(
-                    updateState = UpdateState.Downloading(
-                        info = info,
-                        progress = progress,
-                        downloadedBytes = downloaded,
-                        totalBytes = total
-                    )
-                )
-            }
-            result.onSuccess { file ->
-                _uiState.value = _uiState.value.copy(
-                    updateState = UpdateState.ReadyToInstall(info, file.absolutePath)
-                )
-            }.onFailure { err ->
-                val isFa = _uiState.value.language == AppLanguage.PERSIAN
-                val msg = if (isFa) {
-                    "دانلود بروزرسانی ناموفق بود (${err.message ?: "خطای شبکه"})."
-                } else {
-                    "Update download failed: ${err.message ?: "Network error"}"
-                }
-                _uiState.value = _uiState.value.copy(
-                    updateState = UpdateState.Error(msg, info)
-                )
-            }
-        }
-    }
-
     fun dismissUpdateDialog() {
-        updateDownloadJob?.cancel()
-        updateDownloadJob = null
         _uiState.value = _uiState.value.copy(updateState = UpdateState.Idle)
     }
 

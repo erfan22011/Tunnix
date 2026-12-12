@@ -47,8 +47,8 @@ class TunnixVpnService : VpnService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         lastStartId = startId
-        VpnTunnelManager.killSwitchEnabled = getSharedPreferences("tunnix_cached_prefs", Context.MODE_PRIVATE)
-            .getBoolean("cached_kill_switch", VpnTunnelManager.killSwitchEnabled)
+        VpnTunnelManager.killSwitchEnabled = getSharedPreferences("tunnix_fast_cache", Context.MODE_PRIVATE)
+            .getBoolean("fast_cached_kill_switch_enabled", VpnTunnelManager.killSwitchEnabled)
         val action = intent?.action ?: return START_NOT_STICKY
 
         when (action) {
@@ -251,7 +251,14 @@ class TunnixVpnService : VpnService() {
                                 VpnTunnelManager.updateState(VpnState.Disconnected)
                             }
 
-                            if (!keepTunForKillSwitch) {
+                            if (keepTunForKillSwitch) {
+                                val errState = targetError ?: VpnState.Disconnected
+                                val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? android.app.NotificationManager
+                                nm?.notify(
+                                    VpnNotificationHelper.NOTIFICATION_ID,
+                                    VpnNotificationHelper.createNotification(this@TunnixVpnService, activeServer, errState)
+                                )
+                            } else {
                                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                                     stopForeground(STOP_FOREGROUND_REMOVE)
                                 } else {
