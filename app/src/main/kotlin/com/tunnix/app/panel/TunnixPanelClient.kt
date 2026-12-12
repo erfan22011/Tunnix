@@ -24,6 +24,10 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.security.KeyFactory
+import java.security.Signature
+import java.security.spec.X509EncodedKeySpec
+import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
@@ -255,7 +259,15 @@ class TunnixPanelClient(private val context: Context) {
                 val root = gson.fromJson(bodyStr, JsonObject::class.java) ?: return@use null
                 if (root.get("success")?.asBoolean != true) return@use null
                 clearRevoked()
-                val data = root.getAsJsonObject("data") ?: return@use null
+                val rawData = root.getAsJsonObject("data") ?: return@use null
+                val configPayload = rawData.get("config_payload")?.asString
+                val signature = rawData.get("signature")?.asString
+                if (configPayload.isNullOrBlank() || signature.isNullOrBlank() ||
+                    !verifyConfigSignature(configPayload, signature)
+                ) {
+                    return@use null
+                }
+                val data = gson.fromJson(configPayload, JsonObject::class.java) ?: return@use null
 
                 // Update dynamic allowed domains
                 data.getAsJsonArray("allowed_domains")?.let { arr ->
@@ -320,7 +332,15 @@ class TunnixPanelClient(private val context: Context) {
                 val bodyStr = res.body?.string() ?: return@use null
                 val root = gson.fromJson(bodyStr, JsonObject::class.java) ?: return@use null
                 if (root.get("success")?.asBoolean != true) return@use null
-                val data = root.getAsJsonObject("data") ?: return@use null
+                val rawData = root.getAsJsonObject("data") ?: return@use null
+                val configPayload = rawData.get("config_payload")?.asString
+                val signature = rawData.get("signature")?.asString
+                if (configPayload.isNullOrBlank() || signature.isNullOrBlank() ||
+                    !verifyConfigSignature(configPayload, signature)
+                ) {
+                    return@use null
+                }
+                val data = gson.fromJson(configPayload, JsonObject::class.java) ?: return@use null
                 val updateAvailable = data.get("update_available")?.asBoolean ?: false
                 val forceUpdate = data.get("force_update")?.asBoolean ?: false
                 if (!updateAvailable && !forceUpdate) return@use null
@@ -478,13 +498,15 @@ class TunnixPanelClient(private val context: Context) {
 
     suspend fun releaseSubscription(subscriptionUrlOrToken: String) = withContext(Dispatchers.IO) {
         val clean = subscriptionUrlOrToken.trim()
-        if (clean.isEmpty()) return@withContext
+        val token = getRawStoredToken()
+        if (clean.isEmpty() || token.isNullOrBlank()) return@withContext
         val bodyJson = JsonObject().apply {
             addProperty("install_id", getOrCreateInstallationId())
             addProperty("subscription_token", clean)
         }.toString()
         val request = Request.Builder()
             .url("$BASE_URL/app/subscription/release")
+            .header("Authorization", "Bearer $token")
             .post(bodyJson.toRequestBody(jsonMediaType))
             .build()
         runCatching {
@@ -492,8 +514,24 @@ class TunnixPanelClient(private val context: Context) {
         }
     }
 
+    private fun verifyConfigSignature(payload: String, signatureBase64: String): Boolean {
+        return try {
+            val pubBytes = Base64.getDecoder().decode(CONFIG_SIGNING_PUBLIC_KEY)
+            val keySpec = X509EncodedKeySpec(pubBytes)
+            val publicKey = KeyFactory.getInstance("EC").generatePublic(keySpec)
+            val verifier = Signature.getInstance("SHA256withECDSA")
+            verifier.initVerify(publicKey)
+            verifier.update(payload.toByteArray(Charsets.UTF_8))
+            verifier.verify(Base64.getDecoder().decode(signatureBase64))
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
     companion object {
         const val BASE_URL = "https://tunnix-central-admin.filmoplus.workers.dev/api/v1"
+        private const val CONFIG_SIGNING_PUBLIC_KEY =
+            "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAESL0nBnkVBX9igYxKcxAEiU95eq4TXgkQSWz1TKMMTB02qp2C/FyyNv+wjnHTYNI3ssHSWIzycHAIZq497M2RHA=="
         private const val PREFS_NAME = "tunnix_panel_prefs"
         private const val KEY_INSTALLATION_ID = "installation_id"
         private const val KEY_DEVICE_TOKEN = "device_token"
