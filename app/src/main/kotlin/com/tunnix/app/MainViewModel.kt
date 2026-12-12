@@ -359,7 +359,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.value = _uiState.value.copy(isLoading = true, errorMessage = null)
             }
 
-            val result = fetcher.fetch(urlOrToken, installId = panelClient.getOrCreateInstallationId())
+            val result = fetcher.fetch(
+                urlOrToken,
+                installId = panelClient.getOrCreateInstallationId(),
+                deviceFingerprint = panelClient.getDeviceFingerprintHash(),
+                deviceModel = "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".trim(),
+                osVersion = android.os.Build.VERSION.RELEASE
+            )
             if (result.isSuccess) {
                 val fetchedServers = result.getOrThrow().distinctBy { it.id }
                 if (fetchedServers.isNotEmpty()) {
@@ -414,8 +420,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun sanitizeErrorMessage(raw: String?): String {
-        if (raw.isNullOrBlank()) return "خطا در برقراری ارتباط با سرور. لطفاً مجدداً تلاش نمایید."
+        val isFa = _uiState.value.language == AppLanguage.PERSIAN
+        val fallback = if (isFa) {
+            "خطا در برقراری ارتباط با سرور. لطفاً مجدداً تلاش نمایید."
+        } else {
+            "Unable to connect to server. Please try again."
+        }
+        if (raw.isNullOrBlank()) return fallback
         var msg = raw
+        if (msg.contains(" / ")) {
+            val parts = msg.split(" / ", limit = 2)
+            msg = if (isFa) parts[0] else parts.getOrElse(1) { parts[0] }
+        }
         // Strip full URLs (http:// or https://...)
         msg = msg.replace(Regex("https?://[^\\s)\\]]+"), "")
         // Strip IP addresses with or without port
@@ -424,7 +440,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         msg = msg.replace(": null", "").replace("null", "").replace("()", "")
         msg = msg.trim().trim(':', '-', ' ')
         if (msg.isBlank()) {
-            return "خطا در برقراری ارتباط با سرور سابسکریپشن. لطفاً اتصال اینترنت خود را بررسی نمایید."
+            return fallback
         }
         return msg
     }

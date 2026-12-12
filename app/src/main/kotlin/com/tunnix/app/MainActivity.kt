@@ -266,7 +266,8 @@ class MainActivity : ComponentActivity() {
                                     }
                                 },
                                 onInstallUpdateApk = {},
-                                onDismissUpdate = { viewModel.dismissUpdateDialog() }
+                                onDismissUpdate = { viewModel.dismissUpdateDialog() },
+                                onOpenUpdatePwa = { AppUpdater.openUpdatePwa(this@MainActivity) }
                             )
 
                             val topAnnouncement = uiState.announcements.firstOrNull()

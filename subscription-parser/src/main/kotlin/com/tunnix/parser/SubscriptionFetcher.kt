@@ -16,7 +16,13 @@ class SubscriptionFetcher(
     private val client: OkHttpClient = defaultClient()
 ) {
 
-    suspend fun fetch(input: String, installId: String? = null): Result<List<ServerConfig>> = withContext(Dispatchers.IO) {
+    suspend fun fetch(
+        input: String,
+        installId: String? = null,
+        deviceFingerprint: String? = null,
+        deviceModel: String? = null,
+        osVersion: String? = null
+    ): Result<List<ServerConfig>> = withContext(Dispatchers.IO) {
         if (SubscriptionDomainRules.isDirectConfigUri(input)) {
             return@withContext try {
                 val servers = SubscriptionParser.parse(input.trim())
@@ -43,10 +49,16 @@ class SubscriptionFetcher(
                 SubscriptionParserException.InvalidDomainException("فرمت آدرس نامعتبر است: $initialUrlStr")
             )
 
-        executeFetchLoop(currentUrl, installId)
+        executeFetchLoop(currentUrl, installId, deviceFingerprint, deviceModel, osVersion)
     }
 
-    private fun executeFetchLoop(startUrl: HttpUrl, installId: String? = null): Result<List<ServerConfig>> {
+    private fun executeFetchLoop(
+        startUrl: HttpUrl,
+        installId: String? = null,
+        deviceFingerprint: String? = null,
+        deviceModel: String? = null,
+        osVersion: String? = null
+    ): Result<List<ServerConfig>> {
         var currentUrl = startUrl
         var redirects = 0
 
@@ -58,6 +70,15 @@ class SubscriptionFetcher(
                 .header("Accept", "*/*")
             if (!installId.isNullOrBlank()) {
                 reqBuilder.header("X-Tunnix-Install-Id", installId.trim())
+            }
+            if (!deviceFingerprint.isNullOrBlank()) {
+                reqBuilder.header("X-Tunnix-Device-Fingerprint", deviceFingerprint.trim())
+            }
+            if (!deviceModel.isNullOrBlank()) {
+                reqBuilder.header("X-Tunnix-Device-Model", deviceModel.trim().take(80))
+            }
+            if (!osVersion.isNullOrBlank()) {
+                reqBuilder.header("X-Tunnix-Os-Version", osVersion.trim().take(40))
             }
             val request = reqBuilder.build()
 
@@ -125,11 +146,12 @@ class SubscriptionFetcher(
                             } else null
                         }.getOrNull()
                     } else null
-                    return@use Result.failure(
-                        SubscriptionParserException.NetworkException(
-                            customMsg?.takeIf { it.isNotBlank() } ?: "HTTP ${resp.code}: ${resp.message}"
-                        )
-                    )
+                    val errEx = if (!customMsg.isNullOrBlank()) {
+                        SubscriptionParserException.ServerMessageException(customMsg)
+                    } else {
+                        SubscriptionParserException.NetworkException("HTTP ${resp.code}: ${resp.message}")
+                    }
+                    return@use Result.failure(errEx)
                 }
 
                 val responseBody = resp.body

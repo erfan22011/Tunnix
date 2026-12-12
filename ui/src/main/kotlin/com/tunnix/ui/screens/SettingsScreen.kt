@@ -70,6 +70,7 @@ fun SettingsScreen(
     onToggleKillSwitch: (Boolean) -> Unit = {},
     updateState: UpdateState = UpdateState.Idle,
     onCheckForUpdates: () -> Unit = {},
+    onOpenUpdatePwa: () -> Unit = {},
     onNavigateBack: () -> Unit
 ) {
     val isFa = currentLanguage == AppLanguage.PERSIAN
@@ -396,6 +397,43 @@ fun SettingsScreen(
                     imageVector = if (isFa) Icons.AutoMirrored.Rounded.KeyboardArrowLeft else Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                     contentDescription = "Check for updates",
                     tint = TunnixStyle.glass.textSecondary,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        GlassCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onOpenUpdatePwa() }
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (isFa) "صفحه دانلود نسخه جدید (PWA)" else "Official Update Page (PWA)",
+                        color = TunnixStyle.glass.textPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = if (isFa) "مشاهده و دانلود آخرین نسخه رسمی به‌صورت وب‌اپ" else "Open the standalone PWA download page",
+                        color = TunnixStyle.glass.textSecondary,
+                        fontSize = 13.sp
+                    )
+                }
+
+                Icon(
+                    imageVector = if (isFa) Icons.AutoMirrored.Rounded.KeyboardArrowLeft else Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = "Open Update PWA",
+                    tint = EmeraldGreen,
                     modifier = Modifier.size(22.dp)
                 )
             }

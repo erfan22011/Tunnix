@@ -61,7 +61,8 @@ fun TunnixNavigation(
     onCheckForUpdates: () -> Unit = {},
     onStartUpdateDownload: (AppUpdateInfo) -> Unit = {},
     onInstallUpdateApk: (String) -> Unit = {},
-    onDismissUpdate: () -> Unit = {}
+    onDismissUpdate: () -> Unit = {},
+    onOpenUpdatePwa: () -> Unit = {}
 ) {
     val navController = rememberNavController()
     val startDestination = if (hasSubscription) "main" else "redeem"
@@ -166,6 +167,7 @@ fun TunnixNavigation(
                     onToggleKillSwitch = onToggleKillSwitch,
                     updateState = updateState,
                     onCheckForUpdates = onCheckForUpdates,
+                    onOpenUpdatePwa = onOpenUpdatePwa,
                     onNavigateBack = { navController.popBackStack() }
                 )
             }

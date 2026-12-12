@@ -90,6 +90,26 @@ class TunnixPanelClient(private val context: Context) {
         return created
     }
 
+    /**
+     * Generates a one-way SHA-256 device fingerprint from the app-scoped SSAID (ANDROID_ID)
+     * and device hardware model. Requires zero permissions and persists across uninstall/reinstall
+     * on the same physical device so single-user subscriptions do not lock out the same phone.
+     */
+    fun getDeviceFingerprintHash(): String {
+        val ssaid = try {
+            android.provider.Settings.Secure.getString(
+                appContext.contentResolver,
+                android.provider.Settings.Secure.ANDROID_ID
+            ).orEmpty()
+        } catch (_: Throwable) {
+            ""
+        }
+        val seed = "tunnix-fp-v1:$ssaid|${Build.MANUFACTURER}|${Build.MODEL}|${Build.DEVICE}"
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(seed.toByteArray(Charsets.UTF_8))
+        val hex = digest.joinToString("") { "%02x".format(it) }.take(32)
+        return "fp_$hex"
+    }
+
     private fun getRawStoredToken(): String? {
         val raw = prefs.getString(KEY_DEVICE_TOKEN, null) ?: return null
         if (!raw.startsWith(LocalSecurityCipher.ENC_PREFIX)) {

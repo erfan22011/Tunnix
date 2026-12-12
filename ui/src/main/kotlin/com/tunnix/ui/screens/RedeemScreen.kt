@@ -615,7 +615,11 @@ fun RedeemScreen(
 
                 // Soft Pill Error Display
                 val activeError = (localError ?: errorMessage)?.let { rawErr ->
-                    var sanitized = rawErr.replace(Regex("https?://[^\\s)\\]]+"), "")
+                    var localized = if (rawErr.contains(" / ")) {
+                        val parts = rawErr.split(" / ", limit = 2)
+                        if (isFa) parts[0] else parts.getOrElse(1) { parts[0] }
+                    } else rawErr
+                    val sanitized = localized.replace(Regex("https?://[^\\s)\\]]+"), "")
                         .replace(Regex("\\b\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}(?::\\d+)?\\b"), "")
                         .replace(": null", "")
                         .replace("null", "")
