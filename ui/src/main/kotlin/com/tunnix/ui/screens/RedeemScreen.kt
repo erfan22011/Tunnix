@@ -825,7 +825,7 @@ private fun validateAndSubmit(
     }
     val validationResult = SubscriptionDomainRules.normalizeAndValidate(input)
     if (validationResult.isSuccess) {
-        onSubmit(validationResult.getOrThrow())
+        onSubmit(input.trim())
     } else {
         val err = if (isFa) "کد یا لینک وارد شده نامعتبر است" else "Invalid code or URL"
         onError(err)

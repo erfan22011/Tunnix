@@ -248,15 +248,26 @@ object SubscriptionDomainRules {
      */
     fun buildDefaultSubUrl(input: String): String? {
         val trimmed = input.trim()
-        if (trimmed.isEmpty() ||
-            trimmed.startsWith("http://", ignoreCase = true) ||
-            trimmed.startsWith("https://", ignoreCase = true) ||
-            trimmed.startsWith("{") ||
-            isDirectConfigUri(trimmed)
-        ) {
+        if (trimmed.isEmpty() || trimmed.startsWith("{") || isDirectConfigUri(trimmed)) {
             return null
         }
-        val token = trimmed.removePrefix("/sub/").removePrefix("sub/").trim()
+        val token = if (trimmed.startsWith("https://", ignoreCase = true) || trimmed.startsWith("http://", ignoreCase = true)) {
+            try {
+                val uri = URI(trimmed)
+                val activeHost = try { URI(getSubBaseUrl()).host?.lowercase() } catch (_: Exception) { null }
+                val host = uri.host?.lowercase() ?: return null
+                if (host == DEFAULT_SUB_HOST) return null
+                if (activeHost != null && host != activeHost) return null
+                val rawPath = (uri.rawPath ?: "").trimEnd('/')
+                val idx = rawPath.indexOf(DEFAULT_SUB_PATH_PREFIX)
+                if (idx < 0) return null
+                rawPath.substring(idx + DEFAULT_SUB_PATH_PREFIX.length).trim()
+            } catch (_: Exception) {
+                return null
+            }
+        } else {
+            trimmed.removePrefix("/sub/").removePrefix("sub/").trim()
+        }
         if (token.length !in MIN_TOKEN_LENGTH..MAX_TOKEN_LENGTH || !TOKEN_REGEX.matches(token)) {
             return null
         }
