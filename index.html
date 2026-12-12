@@ -6,7 +6,6 @@
   <meta name="theme-color" content="#0b0e14" />
   <title>Tunnix — دریافت آخرین نسخه رسمی</title>
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
-  <link rel="manifest" href="./manifest.webmanifest" />
   <style>
     :root{
       --bg:#0b0e14;--card:#131823;--card2:#182030;--border:rgba(255,255,255,.09);
@@ -137,7 +136,6 @@
         <div class="p-hint" id="pHint"></div>
       </div>
 
-      <button type="button" class="install-pwa" id="installPwaBtn">📲 افزودن به صفحه اصلی (PWA)</button>
       <div class="foot" id="footText">فایل رسمی و امضاشده از مخزن عمومی GitHub</div>
     </section>
   </main>
@@ -152,13 +150,15 @@
     const pHint = document.getElementById('pHint');
     const langBtn = document.getElementById('langBtn');
     const themeBtn = document.getElementById('themeBtn');
-    const installPwaBtn = document.getElementById('installPwaBtn');
 
-    const installedVersion = (new URLSearchParams(window.location.search).get('v') || '').trim();
-    let lang = localStorage.getItem('tunnix_upd_lang') || 'fa';
-    let theme = localStorage.getItem('tunnix_upd_theme') || 'dark';
+    const urlParams = new URLSearchParams(window.location.search);
+    const installedVersion = (urlParams.get('v') || '').trim();
+    const isEmbed = urlParams.get('embed') === '1';
+    const qLang = urlParams.get('lang');
+    const qTheme = urlParams.get('theme');
+    let lang = (qLang === 'fa' || qLang === 'en') ? qLang : (localStorage.getItem('tunnix_upd_lang') || 'fa');
+    let theme = (qTheme === 'dark' || qTheme === 'light') ? qTheme : (localStorage.getItem('tunnix_upd_theme') || 'dark');
     let releaseData = null;
-    let deferredPrompt = null;
     let downloadLocked = false;
 
     const i18n = {
@@ -241,7 +241,6 @@
       const t = i18n[lang];
       document.getElementById('subtitle').textContent = t.subtitle;
       document.getElementById('footText').textContent = t.foot;
-      installPwaBtn.textContent = t.pwa;
       if (releaseData) renderRelease(releaseData);
     }
 
@@ -288,6 +287,22 @@
         if (titleEl) titleEl.textContent = t.downloadingBtn;
       }
       setProgress(4, t.downloading, t.installGuide);
+      if (isEmbed) {
+        let pct = 15;
+        const timer = setInterval(() => {
+          pct = Math.min(100, pct + 17);
+          setProgress(pct, pct >= 100 ? t.browserDl : t.downloading, t.installGuide);
+          if (pct >= 100) {
+            clearInterval(timer);
+            if (btnEl) {
+              const titleEl = btnEl.querySelector('.apk-title');
+              if (titleEl) titleEl.textContent = t.downloadedBtn;
+            }
+          }
+        }, 240);
+        window.location.href = asset.browser_download_url;
+        return;
+      }
       try {
         const res = await fetch(asset.browser_download_url, { mode: 'cors' });
         if (!res.ok || !res.body) throw new Error('fallback');
@@ -408,19 +423,6 @@
         contentEl.innerHTML = `<div class="err">${t.err}<br><br><button class="pill-btn" onclick="loadLatest()">${t.retry}</button></div>`;
       }
     }
-
-    window.addEventListener('beforeinstallprompt', (e) => {
-      e.preventDefault();
-      deferredPrompt = e;
-      installPwaBtn.classList.add('show');
-    });
-    installPwaBtn.onclick = async () => {
-      if (!deferredPrompt) return;
-      deferredPrompt.prompt();
-      await deferredPrompt.userChoice;
-      deferredPrompt = null;
-      installPwaBtn.classList.remove('show');
-    };
 
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('./sw.js').catch(() => {});
