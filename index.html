@@ -290,16 +290,14 @@
 
     function renderRelease(rel) {
       const t = i18n[lang];
-      const pref = detectPreferredArch();
-      const apks = (rel.assets || []).filter((a) => a.name && a.name.toLowerCase().endsWith('.apk'));
+      const allApks = (rel.assets || []).filter((a) => a.name && a.name.toLowerCase().endsWith('.apk'));
+      const universalApk = allApks.find((a) => a.name.toLowerCase().includes('universal'))
+        || allApks.find((a) => !/arm64|armeabi|x86/i.test(a.name))
+        || allApks[0];
+      const apks = universalApk ? [universalApk] : [];
       const dateStr = rel.published_at
         ? new Date(rel.published_at).toLocaleDateString(lang === 'fa' ? 'fa-IR' : 'en-US')
         : '';
-
-      apks.sort((a, b) => {
-        const score = (n) => (n.includes(pref) ? 0 : n.includes('arm64') ? 1 : n.includes('universal') ? 2 : 3);
-        return score(a.name) - score(b.name);
-      });
 
       const labelFor = (name) => {
         if (name.includes('arm64-v8a')) return t.arm64;
