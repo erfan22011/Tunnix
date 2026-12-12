@@ -256,7 +256,7 @@ object SubscriptionDomainRules {
         ) {
             return null
         }
-        val token = extractTokenFromInput(trimmed)
+        val token = trimmed.removePrefix("/sub/").removePrefix("sub/").trim()
         if (token.length !in MIN_TOKEN_LENGTH..MAX_TOKEN_LENGTH || !TOKEN_REGEX.matches(token)) {
             return null
         }
