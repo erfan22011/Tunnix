@@ -9,6 +9,7 @@ import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import com.tunnix.app.MainActivity
 import com.tunnix.app.R
+import com.tunnix.app.panel.TunnixPanelClient
 import com.tunnix.core.models.AppLanguage
 import com.tunnix.core.models.VpnState
 import com.tunnix.modifier.CentralConfigRepository
@@ -81,7 +82,9 @@ class TunnixTileService : TileService() {
                     return
                 }
 
-                // 2. Check if active server is already in memory
+                // 2. Ensure cached remote routing/bypass rules are loaded even in a cold-started Tile process
+                TunnixPanelClient(applicationContext)
+                // Check if active server is already in memory
                 val activeServer = VpnTunnelManager.getActiveServer()
                 if (activeServer != null) {
                     val config = CentralConfigRepository.getConfig()

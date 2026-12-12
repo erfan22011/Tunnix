@@ -53,7 +53,7 @@ object ShadowsocksParser {
 
             if (mainPart.contains('@')) {
                 // Format 1: ss://[base64(method:password)]@host:port
-                val atIndex = mainPart.indexOf('@')
+                val atIndex = mainPart.lastIndexOf('@')
                 val rawUserInfo = mainPart.substring(0, atIndex).trim()
                 val hostPort = mainPart.substring(atIndex + 1).trim()
 
@@ -76,7 +76,7 @@ object ShadowsocksParser {
                 // Format 2: ss://base64(method:password@host:port)
                 val decodedMain = Base64Helper.decodeToString(mainPart) ?: mainPart
                 if (decodedMain.contains('@')) {
-                    val atIndex = decodedMain.indexOf('@')
+                    val atIndex = decodedMain.lastIndexOf('@')
                     val userInfo = decodedMain.substring(0, atIndex).trim()
                     val hostPort = decodedMain.substring(atIndex + 1).trim()
 
@@ -94,7 +94,7 @@ object ShadowsocksParser {
                 }
             }
 
-            if (address.isBlank() || port !in 1..65535 || password.isBlank()) return null
+            if (address.isBlank() || port !in 1..65535 || password.isBlank() || method.isBlank()) return null
 
             val serverName = remark.ifBlank { "$address:$port" }.take(ServerConfig.MAX_NAME_LENGTH)
 
