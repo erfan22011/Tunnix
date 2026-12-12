@@ -154,20 +154,26 @@
     const themeBtn = document.getElementById('themeBtn');
     const installPwaBtn = document.getElementById('installPwaBtn');
 
+    const installedVersion = (new URLSearchParams(window.location.search).get('v') || '').trim();
     let lang = localStorage.getItem('tunnix_upd_lang') || 'fa';
     let theme = localStorage.getItem('tunnix_upd_theme') || 'dark';
     let releaseData = null;
     let deferredPrompt = null;
+    let downloadLocked = false;
 
     const i18n = {
       fa: {
         subtitle: 'مرکز دریافت رسمی آخرین نسخه',
         latest: 'آخرین نسخه رسمی',
         published: 'انتشار:',
-        recommended: 'پیشنهادی گوشی شما',
+        recommended: 'نسخه رسمی همه‌کاره',
         arm64: 'نسخه اصلی (گوشی‌های جدید arm64-v8a)',
         arm32: 'نسخه گوشی‌های قدیمی‌تر (armeabi-v7a)',
-        universal: 'نسخه همه‌کاره (Universal)',
+        universal: 'دانلود نسخه جدید (Universal)',
+        upToDateTitle: 'نسخه شما بروز است',
+        upToDateDesc: 'شما هم‌اکنون از آخرین نسخه رسمی Tunnix استفاده می‌کنید و نیازی به دانلود مجدد نیست.',
+        downloadedBtn: 'دانلود انجام شد ✓',
+        downloadingBtn: 'در حال دانلود...',
         downloading: 'در حال دریافت فایل نصب...',
         browserDl: 'دانلود از طریق مرورگر آغاز شد',
         installGuide: 'پس از تکمیل دانلود در نوار اعلان گوشی، روی فایل APK بزنید و Install را انتخاب کنید.',
@@ -181,10 +187,14 @@
         subtitle: 'Official Release Download Center',
         latest: 'Latest Official Release',
         published: 'Published:',
-        recommended: 'Recommended',
+        recommended: 'Official Universal',
         arm64: 'Standard Build (arm64-v8a)',
         arm32: 'Legacy Devices (armeabi-v7a)',
-        universal: 'Universal APK',
+        universal: 'Download Update (Universal)',
+        upToDateTitle: 'You are up to date',
+        upToDateDesc: 'You are already running the latest official version of Tunnix. No download is needed.',
+        downloadedBtn: 'Downloaded ✓',
+        downloadingBtn: 'Downloading...',
         downloading: 'Downloading APK...',
         browserDl: 'Browser download started',
         installGuide: 'When download completes in your browser notification bar, tap the APK file and choose Install.',
@@ -195,6 +205,32 @@
         pwa: '📲 Install Updater App (PWA)'
       }
     };
+
+    function parseVer(v) {
+      const clean = String(v || '').trim().replace(/^v/i, '');
+      const [mainPart, ...rest] = clean.split('-');
+      const nums = mainPart.split('.').map((x) => parseInt(x, 10)).filter((n) => !Number.isNaN(n));
+      const pre = rest.join('-').trim().toLowerCase();
+      return { nums, pre };
+    }
+
+    function isRemoteNewer(remoteTag, currentStr) {
+      if (!currentStr) return true;
+      const r = parseVer(remoteTag);
+      const c = parseVer(currentStr);
+      if (r.nums.length === 0 || c.nums.length === 0) return true;
+      const len = Math.max(r.nums.length, c.nums.length);
+      for (let i = 0; i < len; i++) {
+        const rv = r.nums[i] || 0;
+        const cv = c.nums[i] || 0;
+        if (rv > cv) return true;
+        if (rv < cv) return false;
+      }
+      // Same numeric version: official release (no prerelease suffix) is newer than beta/test/patch-dev builds
+      if (c.pre && !r.pre) return true;
+      if (!c.pre && r.pre) return false;
+      return false;
+    }
 
     function applyThemeLang() {
       document.documentElement.dataset.theme = theme;
@@ -240,8 +276,17 @@
       if (hint !== undefined) pHint.textContent = hint;
     }
 
-    async function startDownload(asset) {
+    async function startDownload(asset, btnEl) {
+      if (downloadLocked) return;
+      downloadLocked = true;
       const t = i18n[lang];
+      if (btnEl) {
+        btnEl.disabled = true;
+        btnEl.style.opacity = '0.7';
+        btnEl.style.cursor = 'not-allowed';
+        const titleEl = btnEl.querySelector('.apk-title');
+        if (titleEl) titleEl.textContent = t.downloadingBtn;
+      }
       setProgress(4, t.downloading, t.installGuide);
       try {
         const res = await fetch(asset.browser_download_url, { mode: 'cors' });
@@ -269,6 +314,10 @@
         a.remove();
         setTimeout(() => URL.revokeObjectURL(blobUrl), 30000);
         setProgress(100, t.done, t.installGuide);
+        if (btnEl) {
+          const titleEl = btnEl.querySelector('.apk-title');
+          if (titleEl) titleEl.textContent = t.downloadedBtn;
+        }
       } catch {
         // Fallback when browser blocks cross-origin binary stream on release-assets.githubusercontent.com
         let pct = 12;
@@ -285,11 +334,16 @@
         document.body.appendChild(a);
         a.click();
         a.remove();
+        if (btnEl) {
+          const titleEl = btnEl.querySelector('.apk-title');
+          if (titleEl) titleEl.textContent = t.downloadedBtn;
+        }
       }
     }
 
     function renderRelease(rel) {
       const t = i18n[lang];
+      const needsUpdate = isRemoteNewer(rel.tag_name || rel.name, installedVersion);
       const allApks = (rel.assets || []).filter((a) => a.name && a.name.toLowerCase().endsWith('.apk'));
       const universalApk = allApks.find((a) => a.name.toLowerCase().includes('universal'))
         || allApks.find((a) => !/arm64|armeabi|x86/i.test(a.name))
@@ -298,13 +352,6 @@
       const dateStr = rel.published_at
         ? new Date(rel.published_at).toLocaleDateString(lang === 'fa' ? 'fa-IR' : 'en-US')
         : '';
-
-      const labelFor = (name) => {
-        if (name.includes('arm64-v8a')) return t.arm64;
-        if (name.includes('armeabi-v7a')) return t.arm32;
-        if (name.includes('universal')) return t.universal;
-        return name;
-      };
 
       const notesText = (rel.body || '').trim();
       contentEl.innerHTML = `
@@ -320,23 +367,34 @@
       `;
 
       const listEl = document.getElementById('apkList');
-      apks.forEach((asset, idx) => {
+      if (!needsUpdate) {
+        const upBox = document.createElement('div');
+        upBox.style.cssText = 'padding:16px;border-radius:16px;text-align:center;border:1px solid rgba(16,185,129,.35);background:rgba(16,185,129,.1);color:var(--accent);font-weight:700;font-size:14px;line-height:1.8';
+        upBox.innerHTML = `<div>✅ ${t.upToDateTitle} (v${installedVersion.replace(/^v/i,'')})</div><div style="font-size:12px;font-weight:500;color:var(--muted);margin-top:4px">${t.upToDateDesc}</div>`;
+        listEl.appendChild(upBox);
+        return;
+      }
+
+      if (apks.length > 0) {
+        const asset = apks[0];
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.className = 'apk-btn' + (idx === 0 ? ' primary' : '');
+        btn.className = 'apk-btn primary';
+        btn.disabled = downloadLocked;
+        if (downloadLocked) {
+          btn.style.opacity = '0.7';
+          btn.style.cursor = 'not-allowed';
+        }
         btn.innerHTML = `
           <div>
-            <div class="apk-title">
-              ${labelFor(asset.name)}
-              ${idx === 0 ? `<span class="tag-rec">${t.recommended}</span>` : ''}
-            </div>
+            <div class="apk-title">${downloadLocked ? t.downloadedBtn : t.universal}</div>
             <div class="apk-sub">${asset.name} • ${fmtMb(asset.size || 0)}</div>
           </div>
           <span style="font-size:18px">⬇</span>
         `;
-        btn.onclick = () => startDownload(asset);
+        btn.onclick = () => startDownload(asset, btn);
         listEl.appendChild(btn);
-      });
+      }
     }
 
     async function loadLatest() {

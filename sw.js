@@ -1,4 +1,4 @@
-﻿const CACHE = 'tunnix-updater-v1';
+﻿const CACHE = 'tunnix-updater-v2';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon.svg'];
 
 self.addEventListener('install', (e) => {
