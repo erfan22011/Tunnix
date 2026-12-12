@@ -479,16 +479,16 @@ class TunnixPanelClient(private val context: Context) {
     suspend fun releaseSubscription(subscriptionUrlOrToken: String) = withContext(Dispatchers.IO) {
         val clean = subscriptionUrlOrToken.trim()
         if (clean.isEmpty()) return@withContext
-        val bodyJson = JSONObject().apply {
-            put("install_id", getOrCreateInstallationId())
-            put("subscription_token", clean)
+        val bodyJson = JsonObject().apply {
+            addProperty("install_id", getOrCreateInstallationId())
+            addProperty("subscription_token", clean)
         }.toString()
         val request = Request.Builder()
             .url("$BASE_URL/app/subscription/release")
-            .post(bodyJson.toRequestBody(JSON_MEDIA))
+            .post(bodyJson.toRequestBody(jsonMediaType))
             .build()
         runCatching {
-            http.newCall(request).execute().use { /* best-effort release */ }
+            httpClient.newCall(request).execute().use { /* best-effort release */ }
         }
     }
 

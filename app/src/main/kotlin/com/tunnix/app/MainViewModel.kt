@@ -594,7 +594,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         fetchJob?.cancel()
         hasDoneInitialRefresh = false
         viewModelScope.launch {
-            val oldSub = runCatching { dataStore.subscriptionUrl.first() }.getOrNull().orEmpty()
+            val oldSub = runCatching { dataStore.preferencesFlow.first().subscriptionUrl }.getOrNull().orEmpty()
             dataStore.clearSubscription()
             VpnTunnelManager.stopVpn(getApplication())
             rawServers = emptyList()
