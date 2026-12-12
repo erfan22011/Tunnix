@@ -137,8 +137,11 @@ class TunnixVpnService : VpnService() {
         transitionJob = serviceScope.launch {
             serviceMutex.withLock {
                 try {
-                    // 2. Clean up any previous tunnel state to prevent resource leaks
-                    closeTunSilently()
+                    // 2. Stop previous core; keep previous TUN open during server switch if Kill Switch is active
+                    val previousTun = if (VpnTunnelManager.killSwitchEnabled) tunDescriptor else null
+                    if (!VpnTunnelManager.killSwitchEnabled) {
+                        closeTunSilently()
+                    }
                     withContext(Dispatchers.IO) {
                         XrayCoreController.stop()
                     }
@@ -153,7 +156,7 @@ class TunnixVpnService : VpnService() {
                     }
 
                     // 4. Establish virtual TUN interface on IO dispatcher so Connect UI animation stays smooth
-                    tunDescriptor = withContext(Dispatchers.IO) {
+                    val newTun = withContext(Dispatchers.IO) {
                         TunInterfaceBuilder.establishTun(
                             this@TunnixVpnService,
                             server,
@@ -161,11 +164,15 @@ class TunnixVpnService : VpnService() {
                             bypassedPackages
                         )
                     }
-                    if (tunDescriptor == null) {
+                    if (newTun == null) {
                         handleError("سیستم‌عامل اجازه ایجاد اینترفیس VPN را نداد / System denied TUN establishment")
                         return@withLock
                     }
-                    val tunFd = tunDescriptor!!.fd
+                    tunDescriptor = newTun
+                    if (previousTun != null && previousTun != newTun) {
+                        runCatching { previousTun.close() }
+                    }
+                    val tunFd = newTun.fd
 
                     // 5. Initialize Xray environment & generate JSON config on IO dispatcher
                     val configJson = withContext(Dispatchers.IO) {
