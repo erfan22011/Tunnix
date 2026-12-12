@@ -1,6 +1,7 @@
 package com.tunnix.app.updater
 
 import android.app.Activity
+import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -8,6 +9,7 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import com.google.gson.JsonParser
 import com.tunnix.core.models.AppUpdateInfo
 import kotlinx.coroutines.Dispatchers
@@ -136,9 +138,50 @@ object AppUpdater {
         } ?: apkAssets.first()
     }
 
+    fun getUpdateWebUrl(context: Context, isFa: Boolean, isDark: Boolean): String {
+        val currentVer = getCurrentVersionName(context)
+        val lang = if (isFa) "fa" else "en"
+        val theme = if (isDark) "dark" else "light"
+        return "${PWA_UPDATE_URL}?v=${Uri.encode(currentVer)}&embed=1&lang=$lang&theme=$theme"
+    }
+
+    fun enqueueSystemDownload(context: Context, url: String, fileName: String): Boolean {
+        if (!isAllowedDownloadUrl(url)) return false
+        val safeName = fileName.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "Tunnix-update.apk" }
+        return try {
+            val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
+                ?: return openUpdatePwa(context, url)
+            val req = DownloadManager.Request(Uri.parse(url)).apply {
+                setTitle(safeName)
+                setMimeType("application/vnd.android.package-archive")
+                setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                setAllowedOverMetered(true)
+                setAllowedOverRoaming(true)
+                try {
+                    setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, safeName)
+                } catch (_: Throwable) {
+                    // Fallback to default DownloadManager destination
+                }
+            }
+            dm.enqueue(req)
+            true
+        } catch (_: Throwable) {
+            try {
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                    if (context !is Activity) {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                }
+                context.startActivity(intent)
+                true
+            } catch (_: Throwable) {
+                false
+            }
+        }
+    }
+
     /**
-     * Opens the standalone GitHub Pages PWA updater inside a Custom Tab (in-app PWA experience)
-     * with a fallback to the default browser. Avoids in-app APK installation permissions.
+     * Opens the standalone GitHub Pages updater inside a Custom Tab (fallback).
      */
     fun openUpdatePwa(context: Context, url: String = PWA_UPDATE_URL): Boolean {
         val baseUrl = if (isAllowedDownloadUrl(url)) url else PWA_UPDATE_URL

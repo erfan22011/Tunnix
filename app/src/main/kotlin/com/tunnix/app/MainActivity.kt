@@ -131,6 +131,8 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            var showUpdateWebDialog by rememberSaveable { mutableStateOf(false) }
+
             TunnixTheme(
                 themeMode = uiState.themeMode,
                 language = uiState.language
@@ -260,14 +262,32 @@ class MainActivity : ComponentActivity() {
                                 updateState = uiState.updateState,
                                 onCheckForUpdates = { viewModel.checkForUpdates(silent = false) },
                                 onStartUpdateDownload = { info ->
-                                    AppUpdater.openUpdatePwa(this@MainActivity)
+                                    showUpdateWebDialog = true
                                     if (!info.isForced) {
                                         viewModel.dismissUpdateDialog()
                                     }
                                 },
                                 onInstallUpdateApk = {},
                                 onDismissUpdate = { viewModel.dismissUpdateDialog() },
-                                onOpenUpdatePwa = { AppUpdater.openUpdatePwa(this@MainActivity) }
+                                onOpenUpdatePwa = { showUpdateWebDialog = true }
+                            )
+
+                            val isFaUpdate = uiState.language == com.tunnix.core.models.AppLanguage.PERSIAN
+                            val isDarkUpdate = when (uiState.themeMode) {
+                                com.tunnix.core.models.ThemeMode.DARK -> true
+                                com.tunnix.core.models.ThemeMode.LIGHT -> false
+                                com.tunnix.core.models.ThemeMode.SYSTEM -> androidx.compose.foundation.isSystemInDarkTheme()
+                            }
+                            com.tunnix.ui.components.InAppUpdateWebDialog(
+                                visible = showUpdateWebDialog,
+                                url = AppUpdater.getUpdateWebUrl(this@MainActivity, isFaUpdate, isDarkUpdate),
+                                language = uiState.language,
+                                isDark = isDarkUpdate,
+                                isUrlAllowed = { AppUpdater.isAllowedDownloadUrl(it) },
+                                onDownloadRequested = { dlUrl, fileName ->
+                                    AppUpdater.enqueueSystemDownload(this@MainActivity, dlUrl, fileName)
+                                },
+                                onDismiss = { showUpdateWebDialog = false }
                             )
 
                             val topAnnouncement = uiState.announcements.firstOrNull()
