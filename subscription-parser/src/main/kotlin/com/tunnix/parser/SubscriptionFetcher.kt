@@ -16,6 +16,19 @@ class SubscriptionFetcher(
 ) {
 
     suspend fun fetch(input: String): Result<List<ServerConfig>> = withContext(Dispatchers.IO) {
+        if (SubscriptionDomainRules.isDirectConfigUri(input)) {
+            return@withContext try {
+                val servers = SubscriptionParser.parse(input.trim())
+                if (servers.isEmpty()) {
+                    Result.failure(SubscriptionParserException.EmptySubscriptionException())
+                } else {
+                    Result.success(servers)
+                }
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+
         val validationResult = SubscriptionDomainRules.normalizeAndValidate(input)
         if (validationResult.isFailure) {
             return@withContext Result.failure(

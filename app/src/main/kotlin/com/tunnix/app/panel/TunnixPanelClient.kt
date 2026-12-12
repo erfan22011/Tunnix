@@ -172,6 +172,10 @@ class TunnixPanelClient(private val context: Context) {
                     SubscriptionDomainRules.updateAllowedDomains(list)
                 }
             }
+            val cachedSubBaseUrl = prefs.getString(KEY_CACHED_SUB_BASE_URL, null)
+            if (!cachedSubBaseUrl.isNullOrBlank()) {
+                SubscriptionDomainRules.updateSubBaseUrl(cachedSubBaseUrl)
+            }
             val cachedRoutingJson = prefs.getString(KEY_CACHED_ROUTING, null)
             if (!cachedRoutingJson.isNullOrBlank()) {
                 val routing = gson.fromJson(cachedRoutingJson, RemoteRoutingConfig::class.java)
@@ -260,6 +264,12 @@ class TunnixPanelClient(private val context: Context) {
                         SubscriptionDomainRules.updateAllowedDomains(domains)
                         prefs.edit().putString(KEY_CACHED_DOMAINS, gson.toJson(domains)).apply()
                     }
+                }
+
+                // Update active subscription base URL for redeem codes
+                data.get("sub_base_url")?.asString?.takeIf { it.isNotBlank() }?.let { subUrl ->
+                    SubscriptionDomainRules.updateSubBaseUrl(subUrl)
+                    prefs.edit().putString(KEY_CACHED_SUB_BASE_URL, subUrl).apply()
                 }
 
                 // Update 3x-ui style remote routing rules
@@ -474,6 +484,7 @@ class TunnixPanelClient(private val context: Context) {
         private const val KEY_IS_REVOKED = "device_revoked"
         private const val KEY_REVOCATION_MESSAGE = "revocation_message"
         private const val KEY_CACHED_DOMAINS = "cached_allowed_domains"
+        private const val KEY_CACHED_SUB_BASE_URL = "cached_sub_base_url"
         private const val KEY_CACHED_ROUTING = "cached_routing_config"
         private const val KEY_CACHED_BYPASS_DOMAINS = "cached_bypass_domains"
         private const val KEY_CACHED_SNIFFING = "cached_sniffing_enabled"

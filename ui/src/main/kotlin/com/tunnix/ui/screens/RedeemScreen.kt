@@ -1,5 +1,11 @@
 package com.tunnix.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
@@ -48,7 +54,9 @@ import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.VpnKey
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -73,7 +81,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.core.content.ContextCompat
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -81,6 +91,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.google.zxing.BinaryBitmap
+import com.google.zxing.MultiFormatReader
+import com.google.zxing.RGBLuminanceSource
+import com.google.zxing.common.HybridBinarizer
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
 import com.tunnix.core.models.AppLanguage
 import com.tunnix.core.models.SubscriptionDomainRules
 import com.tunnix.core.models.ThemeMode
@@ -104,10 +120,55 @@ fun RedeemScreen(
     var isInputFocused by remember { mutableStateOf(false) }
 
     val clipboardManager = LocalClipboardManager.current
+    val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val scrollState = rememberScrollState()
 
     val isFa = currentLanguage == AppLanguage.PERSIAN
+
+    val qrScanLauncher = rememberLauncherForActivityResult(ScanContract()) { result ->
+        val contents = result.contents?.trim()
+        if (!contents.isNullOrBlank()) {
+            inputText = contents
+            localError = null
+            validateAndSubmit(contents, isFa, { localError = it }, onSubmitSubscription)
+        }
+    }
+
+    val launchCameraQr = {
+        val opts = ScanOptions().apply {
+            setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+            setPrompt(if (isFa) "کد QR اشتراک یا سرور را اسکن کنید" else "Scan subscription or server QR code")
+            setBeepEnabled(false)
+            setOrientationLocked(true)
+        }
+        qrScanLauncher.launch(opts)
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            launchCameraQr()
+        } else {
+            localError = if (isFa) "دسترسی دوربین برای اسکن QR داده نشد" else "Camera permission denied"
+        }
+    }
+
+    val galleryQrLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val decoded = decodeQrFromUri(context, uri)
+            if (!decoded.isNullOrBlank()) {
+                inputText = decoded.trim()
+                localError = null
+                validateAndSubmit(decoded.trim(), isFa, { localError = it }, onSubmitSubscription)
+            } else {
+                localError = if (isFa) "کد QR معتبری در تصویر پیدا نشد" else "No valid QR code found in image"
+            }
+        }
+    }
     val isDark = TunnixStyle.glass.isDark
     val imeVisible = WindowInsets.isImeVisible
     val compactMode = imeVisible || isInputFocused
@@ -466,43 +527,75 @@ fun RedeemScreen(
                                         label = "paste_scale"
                                     )
 
-                                    Box(
-                                        modifier = Modifier
-                                            .graphicsLayer {
-                                                scaleX = pasteScale
-                                                scaleY = pasteScale
-                                            }
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .background(EmeraldGreen.copy(alpha = 0.16f))
-                                            .border(1.dp, EmeraldGreen.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
-                                            .clickable(
-                                                interactionSource = pasteInteractionSource,
-                                                indication = null
-                                            ) {
-                                                try {
-                                                    clipboardManager.getText()?.text?.let { clipText ->
-                                                        inputText = clipText.trim()
-                                                        localError = null
-                                                    }
-                                                } catch (_: Throwable) {}
-                                            }
-                                            .padding(horizontal = 12.dp, vertical = 7.dp),
-                                        contentAlignment = Alignment.Center
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .background(EmeraldGreen.copy(alpha = 0.14f))
+                                                .border(1.dp, EmeraldGreen.copy(alpha = 0.30f), RoundedCornerShape(14.dp))
+                                                .clickable {
+                                                    val granted = ContextCompat.checkSelfPermission(
+                                                        context,
+                                                        Manifest.permission.CAMERA
+                                                    ) == PackageManager.PERMISSION_GRANTED
+                                                    if (granted) {
+                                                        launchCameraQr()
+                                                    } else {
+                                                        cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                                                    }
+                                                }
+                                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
                                             Icon(
-                                                imageVector = Icons.Rounded.ContentPaste,
-                                                contentDescription = "Paste",
+                                                imageVector = Icons.Rounded.QrCodeScanner,
+                                                contentDescription = if (isFa) "اسکن QR" else "Scan QR",
                                                 tint = EmeraldGreen,
-                                                modifier = Modifier.size(16.dp)
+                                                modifier = Modifier.size(18.dp)
                                             )
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text(
-                                                text = if (isFa) "جای‌گذاری" else "Paste",
-                                                color = EmeraldGreen,
-                                                fontSize = 13.sp,
-                                                fontWeight = FontWeight.Bold
-                                            )
+                                        }
+
+                                        Box(
+                                            modifier = Modifier
+                                                .graphicsLayer {
+                                                    scaleX = pasteScale
+                                                    scaleY = pasteScale
+                                                }
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .background(EmeraldGreen.copy(alpha = 0.16f))
+                                                .border(1.dp, EmeraldGreen.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                                                .clickable(
+                                                    interactionSource = pasteInteractionSource,
+                                                    indication = null
+                                                ) {
+                                                    try {
+                                                        clipboardManager.getText()?.text?.let { clipText ->
+                                                            inputText = clipText.trim()
+                                                            localError = null
+                                                        }
+                                                    } catch (_: Throwable) {}
+                                                }
+                                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.ContentPaste,
+                                                    contentDescription = "Paste",
+                                                    tint = EmeraldGreen,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text(
+                                                    text = if (isFa) "جای‌گذاری" else "Paste",
+                                                    color = EmeraldGreen,
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -585,7 +678,35 @@ fun RedeemScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(26.dp))
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // QR Gallery Import Pill
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(TunnixStyle.glass.glassBorder.copy(alpha = 0.12f))
+                        .border(1.dp, TunnixStyle.glass.glassBorder.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
+                        .clickable { galleryQrLauncher.launch("image/*") }
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Image,
+                        contentDescription = null,
+                        tint = EmeraldGreen,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (isFa) "وارد کردن تصویر QR از گالری" else "Import QR Image from Gallery",
+                        color = TunnixStyle.glass.textPrimary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(18.dp))
 
                 // Soft Liquid Submit Button with Spring Touch Feedback
                 Button(
@@ -653,12 +774,43 @@ fun RedeemScreen(
     }
 }
 
+private fun decodeQrFromUri(context: android.content.Context, uri: Uri): String? {
+    return try {
+        val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it, null, boundsOpts)
+        }
+        var sampleSize = 1
+        val maxDim = maxOf(boundsOpts.outWidth, boundsOpts.outHeight)
+        while (maxDim / sampleSize > 1200) {
+            sampleSize *= 2
+        }
+        val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+        val stream = context.contentResolver.openInputStream(uri) ?: return null
+        val bitmap = stream.use { BitmapFactory.decodeStream(it, null, opts) } ?: return null
+        val width = bitmap.width
+        val height = bitmap.height
+        val pixels = IntArray(width * height)
+        bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+        bitmap.recycle()
+        val source = RGBLuminanceSource(width, height, pixels)
+        val binaryBitmap = BinaryBitmap(HybridBinarizer(source))
+        MultiFormatReader().decode(binaryBitmap).text
+    } catch (_: Throwable) {
+        null
+    }
+}
+
 private fun validateAndSubmit(
     input: String,
     isFa: Boolean,
     onError: (String) -> Unit,
     onSubmit: (String) -> Unit
 ) {
+    if (SubscriptionDomainRules.isDirectConfigUri(input)) {
+        onSubmit(input.trim())
+        return
+    }
     val validationResult = SubscriptionDomainRules.normalizeAndValidate(input)
     if (validationResult.isSuccess) {
         onSubmit(validationResult.getOrThrow())

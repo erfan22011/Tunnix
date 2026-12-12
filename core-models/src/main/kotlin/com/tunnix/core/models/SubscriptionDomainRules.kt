@@ -17,11 +17,16 @@ object SubscriptionDomainRules {
         "tootcloud.shop",
         "jorqino.ir",
         "genus.ir",
-        "pelqexa.ir"
+        "pelqexa.ir",
+        "tunnix-central-admin.filmoplus.workers.dev",
+        "tunnix-panel-exp.filmoplus.workers.dev"
     )
 
     @Volatile
     private var dynamicAllowedDomains: List<String> = ALLOWED_DOMAINS
+
+    @Volatile
+    private var dynamicSubBaseUrl: String = "https://$DEFAULT_SUB_HOST:$DEFAULT_SUB_PORT"
 
     fun updateAllowedDomains(domains: List<String>) {
         val cleaned = domains
@@ -31,6 +36,30 @@ object SubscriptionDomainRules {
         if (cleaned.isNotEmpty()) {
             dynamicAllowedDomains = cleaned
         }
+    }
+
+    fun updateSubBaseUrl(url: String?) {
+        val trimmed = url?.trim()?.trimEnd('/') ?: return
+        if (!trimmed.startsWith("https://", ignoreCase = true)) return
+        try {
+            val uri = URI(trimmed)
+            val host = uri.host?.lowercase() ?: return
+            if (host.isBlank()) return
+            dynamicSubBaseUrl = trimmed
+            if (dynamicAllowedDomains.none { host == it || host.endsWith(".$it") }) {
+                dynamicAllowedDomains = (dynamicAllowedDomains + host).distinct()
+            }
+        } catch (_: Exception) {}
+    }
+
+    fun getSubBaseUrl(): String = dynamicSubBaseUrl
+
+    fun isDirectConfigUri(input: String): Boolean {
+        val t = input.trim().lowercase()
+        return t.startsWith("vless://") ||
+            t.startsWith("vmess://") ||
+            t.startsWith("trojan://") ||
+            t.startsWith("ss://")
     }
 
     fun getAllowedDomains(): List<String> = dynamicAllowedDomains
@@ -183,14 +212,16 @@ object SubscriptionDomainRules {
             )
         }
 
-        // Safe URI construction via Java URI API
+        // Safe URI construction via Java URI API using active panel sub_base_url (or default fallback)
         return try {
+            val baseUri = URI(getSubBaseUrl())
+            val basePath = (baseUri.rawPath ?: "").trimEnd('/')
             val constructedUri = URI(
-                "https",
+                baseUri.scheme ?: "https",
                 null,
-                DEFAULT_SUB_HOST,
-                DEFAULT_SUB_PORT,
-                "$DEFAULT_SUB_PATH_PREFIX$token",
+                baseUri.host ?: DEFAULT_SUB_HOST,
+                baseUri.port,
+                "$basePath$DEFAULT_SUB_PATH_PREFIX$token",
                 null,
                 null
             )
