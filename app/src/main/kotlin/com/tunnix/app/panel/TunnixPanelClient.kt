@@ -476,6 +476,22 @@ class TunnixPanelClient(private val context: Context) {
             .take(300)
     }
 
+    suspend fun releaseSubscription(subscriptionUrlOrToken: String) = withContext(Dispatchers.IO) {
+        val clean = subscriptionUrlOrToken.trim()
+        if (clean.isEmpty()) return@withContext
+        val bodyJson = JSONObject().apply {
+            put("install_id", getOrCreateInstallationId())
+            put("subscription_token", clean)
+        }.toString()
+        val request = Request.Builder()
+            .url("$BASE_URL/app/subscription/release")
+            .post(bodyJson.toRequestBody(JSON_MEDIA))
+            .build()
+        runCatching {
+            http.newCall(request).execute().use { /* best-effort release */ }
+        }
+    }
+
     companion object {
         const val BASE_URL = "https://tunnix-central-admin.filmoplus.workers.dev/api/v1"
         private const val PREFS_NAME = "tunnix_panel_prefs"

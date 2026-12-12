@@ -32,6 +32,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 data class UiState(
@@ -359,7 +360,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.value = _uiState.value.copy(isLoading = true, errorMessage = null)
             }
 
-            val result = fetcher.fetch(urlOrToken)
+            val result = fetcher.fetch(urlOrToken, installId = panelClient.getOrCreateInstallationId())
             if (result.isSuccess) {
                 val fetchedServers = result.getOrThrow().distinctBy { it.id }
                 if (fetchedServers.isNotEmpty()) {
@@ -593,6 +594,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         fetchJob?.cancel()
         hasDoneInitialRefresh = false
         viewModelScope.launch {
+            val oldSub = runCatching { dataStore.subscriptionUrl.first() }.getOrNull().orEmpty()
             dataStore.clearSubscription()
             VpnTunnelManager.stopVpn(getApplication())
             rawServers = emptyList()
@@ -602,6 +604,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 hasSubscription = false,
                 errorMessage = null
             )
+            if (oldSub.isNotBlank()) {
+                panelClient.releaseSubscription(oldSub)
+            }
         }
     }
 

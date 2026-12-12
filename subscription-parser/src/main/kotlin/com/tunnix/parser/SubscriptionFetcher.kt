@@ -1,5 +1,6 @@
 package com.tunnix.parser
 
+import com.google.gson.JsonParser
 import com.tunnix.core.models.ServerConfig
 import com.tunnix.core.models.SubscriptionDomainRules
 import kotlinx.coroutines.Dispatchers
@@ -15,7 +16,7 @@ class SubscriptionFetcher(
     private val client: OkHttpClient = defaultClient()
 ) {
 
-    suspend fun fetch(input: String): Result<List<ServerConfig>> = withContext(Dispatchers.IO) {
+    suspend fun fetch(input: String, installId: String? = null): Result<List<ServerConfig>> = withContext(Dispatchers.IO) {
         if (SubscriptionDomainRules.isDirectConfigUri(input)) {
             return@withContext try {
                 val servers = SubscriptionParser.parse(input.trim())
@@ -42,20 +43,23 @@ class SubscriptionFetcher(
                 SubscriptionParserException.InvalidDomainException("فرمت آدرس نامعتبر است: $initialUrlStr")
             )
 
-        executeFetchLoop(currentUrl)
+        executeFetchLoop(currentUrl, installId)
     }
 
-    private fun executeFetchLoop(startUrl: HttpUrl): Result<List<ServerConfig>> {
+    private fun executeFetchLoop(startUrl: HttpUrl, installId: String? = null): Result<List<ServerConfig>> {
         var currentUrl = startUrl
         var redirects = 0
 
         while (true) {
-            val request = Request.Builder()
+            val reqBuilder = Request.Builder()
                 .url(currentUrl)
                 // Keep v2rayNG in User-Agent for compatibility with upstream subscription panels and distributors
                 .header("User-Agent", "Tunnix/1.0.0 (Android; v2rayNG/1.8.12)")
                 .header("Accept", "*/*")
-                .build()
+            if (!installId.isNullOrBlank()) {
+                reqBuilder.header("X-Tunnix-Install-Id", installId.trim())
+            }
+            val request = reqBuilder.build()
 
             val response = try {
                 client.newCall(request).execute()
@@ -112,8 +116,19 @@ class SubscriptionFetcher(
 
             return response.use { resp ->
                 if (!resp.isSuccessful) {
+                    val customMsg = if (resp.code == 403 || resp.code == 409) {
+                        runCatching {
+                            val errText = resp.body?.string()?.take(4096).orEmpty()
+                            if (errText.trimStart().startsWith("{")) {
+                                val errObj = JsonParser.parseString(errText).asJsonObject
+                                errObj.getAsJsonObject("error")?.get("message")?.asString
+                            } else null
+                        }.getOrNull()
+                    } else null
                     return@use Result.failure(
-                        SubscriptionParserException.NetworkException("HTTP ${resp.code}: ${resp.message}")
+                        SubscriptionParserException.NetworkException(
+                            customMsg?.takeIf { it.isNotBlank() } ?: "HTTP ${resp.code}: ${resp.message}"
+                        )
                     )
                 }
 

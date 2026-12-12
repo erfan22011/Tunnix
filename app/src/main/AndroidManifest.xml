@@ -38,6 +38,13 @@
             </intent-filter>
         </activity>
 
+        <!-- Force Portrait orientation for QR Code Scanner -->
+        <activity
+            android:name="com.journeyapps.barcodescanner.CaptureActivity"
+            android:screenOrientation="portrait"
+            android:stateNotNeeded="true"
+            tools:replace="android:screenOrientation" />
+
         <!-- Android VpnService declaration -->
         <service
             android:name="com.tunnix.vpn.TunnixVpnService"
