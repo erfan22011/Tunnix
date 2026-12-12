@@ -117,7 +117,7 @@ jobs:
         with:
           files: release-artifacts/*.apk
           draft: false
-          prerelease: false
+          prerelease: ${{ contains(github.ref_name, '-') || github.event_name == 'workflow_dispatch' }}
           generate_release_notes: true
           name: "Tunnix ${{ github.ref_name }}"
           body_path: /tmp/release-notes.md
