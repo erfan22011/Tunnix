@@ -241,4 +241,66 @@ class XrayJsonSubscriptionParserTest {
         assertEquals("ValidOne", servers[0].name)
         assertTrue(XrayJsonSubscriptionParser.parse("{ malformed json").isEmpty())
     }
+
+    @Test
+    fun `test 3xui flat vless outbound settings with xhttp downloadSettings`() {
+        val json = """
+            {
+              "remarks": "CP-Tunnel-Test|10.00GB|29D",
+              "outbounds": [
+                {
+                  "protocol": "vless",
+                  "tag": "proxy",
+                  "streamSettings": {
+                    "network": "xhttp",
+                    "security": "tls",
+                    "tlsSettings": {
+                      "alpn": ["h2", "http/1.1"],
+                      "fingerprint": "firefox",
+                      "serverName": "example.ir"
+                    },
+                    "xhttpSettings": {
+                      "extra": {
+                        "downloadSettings": {
+                          "address": "dl.example.ir",
+                          "network": "xhttp",
+                          "port": 32346,
+                          "security": "tls"
+                        }
+                      },
+                      "host": "",
+                      "mode": "stream-up",
+                      "path": "/connect/abc123",
+                      "xPaddingBytes": "100-1000"
+                    }
+                  },
+                  "settings": {
+                    "address": "example.ir",
+                    "encryption": "none",
+                    "id": "11111111-2222-3333-4444-555555555555",
+                    "level": 8,
+                    "port": 24092
+                  }
+                },
+                {
+                  "protocol": "freedom",
+                  "tag": "direct"
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val servers = SubscriptionParser.parse(json)
+        assertEquals(1, servers.size)
+        val s = servers[0]
+        assertEquals("CP-Tunnel-Test|10.00GB|29D", s.name)
+        assertEquals(ProtocolType.VLESS, s.protocol)
+        assertEquals(NetworkType.XHTTP, s.network)
+        assertEquals("example.ir", s.address)
+        assertEquals(24092, s.port)
+        assertEquals("11111111-2222-3333-4444-555555555555", s.uuid)
+        assertEquals("stream-up", s.mode)
+        assertEquals("100-1000", s.xPaddingBytes)
+        assertTrue(s.extraJson.contains("downloadSettings"))
+    }
 }

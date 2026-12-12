@@ -105,23 +105,25 @@ object XrayJsonSubscriptionParser {
 
         when (protocol) {
             ProtocolType.VLESS -> {
-                val vnext = settings.getArray("vnext")?.firstObj() ?: return null
-                address = vnext.getString("address").orEmpty().trim()
-                port = vnext.getInt("port") ?: 0
-                val user = vnext.getArray("users")?.firstObj() ?: return null
-                uuidOrPassword = user.getString("id").orEmpty().trim()
-                encryption = user.getString("encryption")?.trim().takeUnless { it.isNullOrBlank() } ?: "none"
-                flow = user.getString("flow").orEmpty().trim()
+                val vnext = settings.getArray("vnext")?.firstObj()
+                val hostObj = vnext ?: settings
+                val userObj = if (vnext != null) vnext.getArray("users")?.firstObj() ?: return null else settings
+                address = hostObj.getString("address").orEmpty().trim()
+                port = hostObj.getInt("port") ?: 0
+                uuidOrPassword = userObj.getString("id").orEmpty().trim()
+                encryption = userObj.getString("encryption")?.trim().takeUnless { it.isNullOrBlank() } ?: "none"
+                flow = userObj.getString("flow").orEmpty().trim()
             }
             ProtocolType.VMESS -> {
-                val vnext = settings.getArray("vnext")?.firstObj() ?: return null
-                address = vnext.getString("address").orEmpty().trim()
-                port = vnext.getInt("port") ?: 0
-                val user = vnext.getArray("users")?.firstObj() ?: return null
-                uuidOrPassword = user.getString("id").orEmpty().trim()
-                val alterId = user.getInt("alterId") ?: 0
+                val vnext = settings.getArray("vnext")?.firstObj()
+                val hostObj = vnext ?: settings
+                val userObj = if (vnext != null) vnext.getArray("users")?.firstObj() ?: return null else settings
+                address = hostObj.getString("address").orEmpty().trim()
+                port = hostObj.getInt("port") ?: 0
+                uuidOrPassword = userObj.getString("id").orEmpty().trim()
+                val alterId = userObj.getInt("alterId") ?: 0
                 if (alterId > 0) queryParams["alterId"] = alterId.toString()
-                val scy = user.getString("security")?.trim()?.lowercase()
+                val scy = userObj.getString("security")?.trim()?.lowercase()
                 if (!scy.isNullOrBlank()) {
                     queryParams["scy"] = scy
                     encryption = scy
@@ -130,13 +132,13 @@ object XrayJsonSubscriptionParser {
                 }
             }
             ProtocolType.TROJAN -> {
-                val srv = settings.getArray("servers")?.firstObj() ?: return null
+                val srv = settings.getArray("servers")?.firstObj() ?: settings
                 address = srv.getString("address").orEmpty().trim()
                 port = srv.getInt("port") ?: 0
                 uuidOrPassword = srv.getString("password").orEmpty().trim()
             }
             ProtocolType.SHADOWSOCKS -> {
-                val srv = settings.getArray("servers")?.firstObj() ?: return null
+                val srv = settings.getArray("servers")?.firstObj() ?: settings
                 address = srv.getString("address").orEmpty().trim()
                 port = srv.getInt("port") ?: 0
                 uuidOrPassword = srv.getString("password").orEmpty().trim()
