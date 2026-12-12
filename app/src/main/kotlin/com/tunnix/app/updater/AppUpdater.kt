@@ -141,7 +141,10 @@ object AppUpdater {
      * with a fallback to the default browser. Avoids in-app APK installation permissions.
      */
     fun openUpdatePwa(context: Context, url: String = PWA_UPDATE_URL): Boolean {
-        val targetUrl = if (isAllowedDownloadUrl(url)) url else PWA_UPDATE_URL
+        val baseUrl = if (isAllowedDownloadUrl(url)) url else PWA_UPDATE_URL
+        val currentVer = getCurrentVersionName(context)
+        val sep = if (baseUrl.contains("?")) "&" else "?"
+        val targetUrl = if (baseUrl.contains("v=")) baseUrl else "${baseUrl}${sep}v=${Uri.encode(currentVer)}"
         return try {
             val customTabIntent = Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)).apply {
                 val extras = Bundle().apply {
@@ -201,8 +204,14 @@ object AppUpdater {
     }
 
     fun isNewerVersion(remote: String, current: String): Boolean {
-        val rParts = remote.split(".", "-", "_").mapNotNull { it.toIntOrNull() }
-        val cParts = current.split(".", "-", "_").mapNotNull { it.toIntOrNull() }
+        val rClean = remote.trim().removePrefix("v").removePrefix("V")
+        val cClean = current.trim().removePrefix("v").removePrefix("V")
+        val rMain = rClean.substringBefore("-")
+        val cMain = cClean.substringBefore("-")
+        val rPre = rClean.substringAfter("-", "")
+        val cPre = cClean.substringAfter("-", "")
+        val rParts = rMain.split(".", "_").mapNotNull { it.toIntOrNull() }
+        val cParts = cMain.split(".", "_").mapNotNull { it.toIntOrNull() }
         if (rParts.isEmpty() || cParts.isEmpty()) return false
         val maxLen = maxOf(rParts.size, cParts.size)
         for (i in 0 until maxLen) {
@@ -211,6 +220,7 @@ object AppUpdater {
             if (r > c) return true
             if (r < c) return false
         }
+        if (cPre.isNotEmpty() && rPre.isEmpty()) return true
         return false
     }
 }
