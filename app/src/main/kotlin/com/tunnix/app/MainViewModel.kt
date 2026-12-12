@@ -359,13 +359,36 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.value = _uiState.value.copy(isLoading = true, errorMessage = null)
             }
 
-            val result = fetcher.fetch(
+            val installId = panelClient.getOrCreateInstallationId()
+            val fpHash = panelClient.getDeviceFingerprintHash()
+            val devModel = "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".trim()
+            val osVer = android.os.Build.VERSION.RELEASE
+
+            var effectiveInput = urlOrToken
+            var result = fetcher.fetch(
                 urlOrToken,
-                installId = panelClient.getOrCreateInstallationId(),
-                deviceFingerprint = panelClient.getDeviceFingerprintHash(),
-                deviceModel = "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".trim(),
-                osVersion = android.os.Build.VERSION.RELEASE
+                installId = installId,
+                deviceFingerprint = fpHash,
+                deviceModel = devModel,
+                osVersion = osVer
             )
+            if (result.isFailure) {
+                val primaryUrl = com.tunnix.core.models.SubscriptionDomainRules.normalizeAndValidate(urlOrToken).getOrNull()
+                val fallbackUrl = com.tunnix.core.models.SubscriptionDomainRules.buildDefaultSubUrl(urlOrToken)
+                if (fallbackUrl != null && fallbackUrl != primaryUrl) {
+                    val fallbackResult = fetcher.fetch(
+                        fallbackUrl,
+                        installId = installId,
+                        deviceFingerprint = fpHash,
+                        deviceModel = devModel,
+                        osVersion = osVer
+                    )
+                    if (fallbackResult.isSuccess) {
+                        result = fallbackResult
+                        effectiveInput = fallbackUrl
+                    }
+                }
+            }
             if (result.isSuccess) {
                 val fetchedServers = result.getOrThrow().distinctBy { it.id }
                 if (fetchedServers.isNotEmpty()) {
@@ -388,7 +411,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         ?: modifiedServers.firstOrNull()
 
                     try {
-                        dataStore.saveSubscriptionUrl(urlOrToken)
+                        dataStore.saveSubscriptionUrl(effectiveInput)
                     } catch (_: SecurityException) {
                         storageError = "اطلاعات امن ذخیره نشد؛ بعد از بستن برنامه باید دوباره لینک را وارد کنید."
                     }

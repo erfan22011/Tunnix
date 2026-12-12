@@ -91,9 +91,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.google.mlkit.vision.barcode.common.Barcode
-import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
-import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.MultiFormatReader
 import com.google.zxing.RGBLuminanceSource
@@ -127,28 +126,49 @@ fun RedeemScreen(
 
     val isFa = currentLanguage == AppLanguage.PERSIAN
 
+    val qrScanLauncher = rememberLauncherForActivityResult(ScanContract()) { result ->
+        val contents = result.contents?.trim()
+        if (!contents.isNullOrBlank()) {
+            inputText = contents
+            localError = null
+            validateAndSubmit(contents, isFa, { localError = it }, onSubmitSubscription)
+        }
+    }
+
+    val startQrScan = {
+        val opts = ScanOptions().apply {
+            setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+            setPrompt(if (isFa) "کد QR را در کادر قرار دهید" else "Align QR code inside the frame")
+            setBeepEnabled(false)
+            setOrientationLocked(true)
+        }
+        qrScanLauncher.launch(opts)
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            startQrScan()
+        } else {
+            localError = if (isFa) {
+                "دسترسی دوربین داده نشد؛ می‌توانید از گالری استفاده کنید"
+            } else {
+                "Camera permission denied; you can import QR from Gallery"
+            }
+        }
+    }
+
     val launchCameraQr = {
-        val options = GmsBarcodeScannerOptions.Builder()
-            .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
-            .enableAutoZoom()
-            .build()
-        GmsBarcodeScanning.getClient(context, options)
-            .startScan()
-            .addOnSuccessListener { barcode ->
-                val contents = barcode.rawValue?.trim()
-                if (!contents.isNullOrBlank()) {
-                    inputText = contents
-                    localError = null
-                    validateAndSubmit(contents, isFa, { localError = it }, onSubmitSubscription)
-                }
-            }
-            .addOnFailureListener {
-                localError = if (isFa) {
-                    "اسکنر دوربین در این دستگاه در دسترس نیست؛ لطفاً از گزینه انتخاب تصویر از گالری استفاده کنید"
-                } else {
-                    "Camera QR scanner unavailable; please use Import QR Image from Gallery"
-                }
-            }
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.CAMERA
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            startQrScan()
+        } else {
+            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+        }
     }
 
     val galleryQrLauncher = rememberLauncherForActivityResult(

@@ -40,7 +40,7 @@ dependencies {
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.kotlinx.coroutines.android)
-    implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
+    implementation(libs.zxing.android.embedded)
     implementation(libs.zxing.core)
 
     debugImplementation(libs.androidx.ui.tooling)

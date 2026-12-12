@@ -241,4 +241,25 @@ object SubscriptionDomainRules {
             Result.failure(IllegalArgumentException("خطا در ساخت آدرس امن اشتراک / Failed to construct safe URL: ${e.message}"))
         }
     }
+
+    /**
+     * Builds the legacy default subscription URL (https://sb.tootcloud.shop:2096/sub/<token>)
+     * for short-code inputs, used as an automatic fallback if the active panel sub_base_url returns 404.
+     */
+    fun buildDefaultSubUrl(input: String): String? {
+        val trimmed = input.trim()
+        if (trimmed.isEmpty() ||
+            trimmed.startsWith("http://", ignoreCase = true) ||
+            trimmed.startsWith("https://", ignoreCase = true) ||
+            trimmed.startsWith("{") ||
+            isDirectConfigUri(trimmed)
+        ) {
+            return null
+        }
+        val token = extractTokenFromInput(trimmed)
+        if (token.length !in MIN_TOKEN_LENGTH..MAX_TOKEN_LENGTH || !TOKEN_REGEX.matches(token)) {
+            return null
+        }
+        return "https://$DEFAULT_SUB_HOST:$DEFAULT_SUB_PORT$DEFAULT_SUB_PATH_PREFIX$token"
+    }
 }
