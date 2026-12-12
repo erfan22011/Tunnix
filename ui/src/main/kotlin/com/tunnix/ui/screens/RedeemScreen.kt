@@ -91,12 +91,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.MultiFormatReader
 import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.common.HybridBinarizer
-import com.journeyapps.barcodescanner.ScanContract
-import com.journeyapps.barcodescanner.ScanOptions
 import com.tunnix.core.models.AppLanguage
 import com.tunnix.core.models.SubscriptionDomainRules
 import com.tunnix.core.models.ThemeMode
@@ -126,33 +127,28 @@ fun RedeemScreen(
 
     val isFa = currentLanguage == AppLanguage.PERSIAN
 
-    val qrScanLauncher = rememberLauncherForActivityResult(ScanContract()) { result ->
-        val contents = result.contents?.trim()
-        if (!contents.isNullOrBlank()) {
-            inputText = contents
-            localError = null
-            validateAndSubmit(contents, isFa, { localError = it }, onSubmitSubscription)
-        }
-    }
-
     val launchCameraQr = {
-        val opts = ScanOptions().apply {
-            setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-            setPrompt(if (isFa) "کد QR اشتراک یا سرور را اسکن کنید" else "Scan subscription or server QR code")
-            setBeepEnabled(false)
-            setOrientationLocked(true)
-        }
-        qrScanLauncher.launch(opts)
-    }
-
-    val cameraPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) {
-            launchCameraQr()
-        } else {
-            localError = if (isFa) "دسترسی دوربین برای اسکن QR داده نشد" else "Camera permission denied"
-        }
+        val options = GmsBarcodeScannerOptions.Builder()
+            .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
+            .enableAutoZoom()
+            .build()
+        GmsBarcodeScanning.getClient(context, options)
+            .startScan()
+            .addOnSuccessListener { barcode ->
+                val contents = barcode.rawValue?.trim()
+                if (!contents.isNullOrBlank()) {
+                    inputText = contents
+                    localError = null
+                    validateAndSubmit(contents, isFa, { localError = it }, onSubmitSubscription)
+                }
+            }
+            .addOnFailureListener {
+                localError = if (isFa) {
+                    "اسکنر دوربین در این دستگاه در دسترس نیست؛ لطفاً از گزینه انتخاب تصویر از گالری استفاده کنید"
+                } else {
+                    "Camera QR scanner unavailable; please use Import QR Image from Gallery"
+                }
+            }
     }
 
     val galleryQrLauncher = rememberLauncherForActivityResult(
@@ -537,15 +533,7 @@ fun RedeemScreen(
                                                 .background(EmeraldGreen.copy(alpha = 0.14f))
                                                 .border(1.dp, EmeraldGreen.copy(alpha = 0.30f), RoundedCornerShape(14.dp))
                                                 .clickable {
-                                                    val granted = ContextCompat.checkSelfPermission(
-                                                        context,
-                                                        Manifest.permission.CAMERA
-                                                    ) == PackageManager.PERMISSION_GRANTED
-                                                    if (granted) {
-                                                        launchCameraQr()
-                                                    } else {
-                                                        cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-                                                    }
+                                                    launchCameraQr()
                                                 }
                                                 .padding(horizontal = 10.dp, vertical = 7.dp),
                                             contentAlignment = Alignment.Center
