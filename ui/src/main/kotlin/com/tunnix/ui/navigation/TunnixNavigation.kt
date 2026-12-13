@@ -72,11 +72,13 @@ fun TunnixNavigation(
         val currentRoute = navController.currentBackStackEntry?.destination?.route
         if (hasSubscription && currentRoute == "redeem") {
             navController.navigate("main") {
+                launchSingleTop = true
                 popUpTo("redeem") { inclusive = true }
             }
-        } else if (!hasSubscription && currentRoute == "main") {
+        } else if (!hasSubscription && currentRoute != "redeem") {
             navController.navigate("redeem") {
-                popUpTo("main") { inclusive = true }
+                launchSingleTop = true
+                popUpTo(0) { inclusive = true }
             }
         }
     }

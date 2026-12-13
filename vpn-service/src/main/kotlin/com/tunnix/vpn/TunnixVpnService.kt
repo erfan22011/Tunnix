@@ -54,6 +54,10 @@ class TunnixVpnService : VpnService() {
     private var lastLinkSignature: String? = null
     @Volatile
     private var networkRestartAttempt: Int = 0
+    @Volatile
+    private var callbackRegisteredAtMs: Long = 0L
+    @Volatile
+    private var hadValidationLoss: Boolean = false
 
     private var transitionJob: Job? = null
     private var lastStartId: Int = 0
@@ -352,16 +356,26 @@ class TunnixVpnService : VpnService() {
     private fun buildLinkSignature(lp: LinkProperties): String {
         val addrs = lp.linkAddresses.map { it.toString() }.sorted().joinToString(",")
         val dns = lp.dnsServers.map { it.hostAddress.orEmpty() }.sorted().joinToString(",")
-        val routes = lp.routes.map { it.toString() }.sorted().joinToString(",")
-        return "${lp.interfaceName.orEmpty()}|$addrs|$dns|$routes"
+        return "${lp.interfaceName.orEmpty()}|$addrs|$dns"
     }
 
     private fun registerNetworkCallback() {
         unregisterNetworkCallback()
         lostNetworkWhileConnected = false
-        activeNetworkHandle = null
-        lastValidated = null
-        lastLinkSignature = null
+        hadValidationLoss = false
+        callbackRegisteredAtMs = android.os.SystemClock.elapsedRealtime()
+
+        // Pre-seed current default network state so initial callbacks after TUN up do not trigger false restarts
+        val initialNet = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            connectivityManager?.activeNetwork
+        } else null
+        activeNetworkHandle = initialNet?.let { getNetworkHandleCompat(it) }
+        lastValidated = initialNet?.let {
+            connectivityManager?.getNetworkCapabilities(it)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        }
+        lastLinkSignature = initialNet?.let {
+            connectivityManager?.getLinkProperties(it)?.let { lp -> buildLinkSignature(lp) }
+        }
 
         networkCallback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
@@ -371,8 +385,11 @@ class TunnixVpnService : VpnService() {
                     val handle = getNetworkHandleCompat(network)
                     val prevHandle = activeNetworkHandle
                     activeNetworkHandle = handle
-                    lastValidated = null
-                    lastLinkSignature = null
+                    hadValidationLoss = false
+                    lastValidated = connectivityManager?.getNetworkCapabilities(network)
+                        ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                    lastLinkSignature = connectivityManager?.getLinkProperties(network)
+                        ?.let { buildLinkSignature(it) }
                     val needsCoreRestart = lostNetworkWhileConnected || (prevHandle != null && prevHandle != handle)
                     lostNetworkWhileConnected = false
 
@@ -394,6 +411,7 @@ class TunnixVpnService : VpnService() {
                         return@launch // Ignore loss of an old/replaced network
                     }
                     lostNetworkWhileConnected = true
+                    hadValidationLoss = true
                     lastValidated = false
                     runCatching { setUnderlyingNetworks(null) }
                     VpnTunnelManager.updateState(VpnState.Reconnecting)
@@ -413,10 +431,12 @@ class TunnixVpnService : VpnService() {
                     val current = activeServer ?: return@launch
 
                     if (prevValidated == true && !validated) {
+                        hadValidationLoss = true
                         VpnTunnelManager.updateState(VpnState.Reconnecting)
                     } else if (validated) {
                         runCatching { setUnderlyingNetworks(arrayOf(network)) }
-                        if (prevValidated == false && tunDescriptor != null) {
+                        if (hadValidationLoss && tunDescriptor != null) {
+                            hadValidationLoss = false
                             scheduleCoreRestartOnNetworkChange(current)
                         }
                     }
@@ -433,6 +453,10 @@ class TunnixVpnService : VpnService() {
                     val sig = buildLinkSignature(linkProperties)
                     val prevSig = lastLinkSignature
                     lastLinkSignature = sig
+                    // Ignore initial TUN setup link churn within the first 1500ms
+                    if (android.os.SystemClock.elapsedRealtime() - callbackRegisteredAtMs < 1500L) {
+                        return@launch
+                    }
                     val current = activeServer ?: return@launch
                     if (prevSig != null && prevSig != sig && tunDescriptor != null) {
                         scheduleCoreRestartOnNetworkChange(current)

@@ -661,16 +661,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun clearSubscription() {
         fetchJob?.cancel()
         hasDoneInitialRefresh = false
-        viewModelScope.launch {
+        // Update navigation state immediately so exit animation starts with zero disk-I/O lag
+        _uiState.value = _uiState.value.copy(
+            hasSubscription = false,
+            errorMessage = null
+        )
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             val oldSub = runCatching { dataStore.preferencesFlow.first().subscriptionUrl }.getOrNull().orEmpty()
             dataStore.clearSubscription()
             VpnTunnelManager.stopVpn(getApplication())
             rawServers = emptyList()
+            // Clear server list after screen slide-out settles so MainScreen doesn't flicker mid-transition
+            kotlinx.coroutines.delay(260L)
             _uiState.value = _uiState.value.copy(
                 servers = emptyList(),
-                selectedServer = null,
-                hasSubscription = false,
-                errorMessage = null
+                selectedServer = null
             )
             if (oldSub.isNotBlank()) {
                 panelClient.releaseSubscription(oldSub)
