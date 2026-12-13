@@ -43,6 +43,7 @@ class TunnixVpnService : VpnService() {
     private var connectivityManager: ConnectivityManager? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var networkRestartJob: Job? = null
+    private var validationLossJob: Job? = null
     private var livenessJob: Job? = null
     @Volatile
     private var lostNetworkWhileConnected: Boolean = false
@@ -363,6 +364,8 @@ class TunnixVpnService : VpnService() {
         unregisterNetworkCallback()
         lostNetworkWhileConnected = false
         hadValidationLoss = false
+        validationLossJob?.cancel()
+        validationLossJob = null
         callbackRegisteredAtMs = android.os.SystemClock.elapsedRealtime()
 
         // Pre-seed current default network state so initial callbacks after TUN up do not trigger false restarts
@@ -386,6 +389,8 @@ class TunnixVpnService : VpnService() {
                     val prevHandle = activeNetworkHandle
                     activeNetworkHandle = handle
                     hadValidationLoss = false
+                    validationLossJob?.cancel()
+                    validationLossJob = null
                     lastValidated = connectivityManager?.getNetworkCapabilities(network)
                         ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
                     lastLinkSignature = connectivityManager?.getLinkProperties(network)
@@ -412,6 +417,8 @@ class TunnixVpnService : VpnService() {
                     }
                     lostNetworkWhileConnected = true
                     hadValidationLoss = true
+                    validationLossJob?.cancel()
+                    validationLossJob = null
                     lastValidated = false
                     runCatching { setUnderlyingNetworks(null) }
                     VpnTunnelManager.updateState(VpnState.Reconnecting)
@@ -431,9 +438,33 @@ class TunnixVpnService : VpnService() {
                     val current = activeServer ?: return@launch
 
                     if (prevValidated == true && !validated) {
-                        hadValidationLoss = true
-                        VpnTunnelManager.updateState(VpnState.Reconnecting)
+                        val elapsed = android.os.SystemClock.elapsedRealtime() - callbackRegisteredAtMs
+                        if (shouldIgnoreInitialCapabilityChurn(elapsed)) {
+                            return@launch
+                        }
+                        validationLossJob?.cancel()
+                        validationLossJob = serviceScope.launch {
+                            delay(VALIDATION_LOSS_DEBOUNCE_MS)
+                            if (!isTunnelActive || lastValidated != false || lostNetworkWhileConnected) {
+                                return@launch
+                            }
+                            val localSocksAlive = withContext(Dispatchers.IO) {
+                                XrayCoreController.probeLocalSocksAlive()
+                            }
+                            if (shouldEnterReconnectingOnValidationLoss(
+                                    isTunnelActive = isTunnelActive,
+                                    lastValidated = lastValidated,
+                                    lostNetworkWhileConnected = lostNetworkWhileConnected,
+                                    localSocksAlive = localSocksAlive
+                                )
+                            ) {
+                                hadValidationLoss = true
+                                VpnTunnelManager.updateState(VpnState.Reconnecting)
+                            }
+                        }
                     } else if (validated) {
+                        validationLossJob?.cancel()
+                        validationLossJob = null
                         runCatching { setUnderlyingNetworks(arrayOf(network)) }
                         if (hadValidationLoss && tunDescriptor != null) {
                             hadValidationLoss = false
@@ -532,6 +563,8 @@ class TunnixVpnService : VpnService() {
     private fun unregisterNetworkCallback() {
         networkRestartJob?.cancel()
         networkRestartJob = null
+        validationLossJob?.cancel()
+        validationLossJob = null
         try {
             networkCallback?.let { connectivityManager?.unregisterNetworkCallback(it) }
         } catch (_: Exception) {}
@@ -563,6 +596,25 @@ class TunnixVpnService : VpnService() {
     }
 
     companion object {
+        internal const val STARTUP_CAPABILITY_GRACE_MS = 3000L
+        internal const val VALIDATION_LOSS_DEBOUNCE_MS = 1800L
+
+        internal fun shouldIgnoreInitialCapabilityChurn(elapsedSinceRegisteredMs: Long): Boolean {
+            return elapsedSinceRegisteredMs < STARTUP_CAPABILITY_GRACE_MS
+        }
+
+        internal fun shouldEnterReconnectingOnValidationLoss(
+            isTunnelActive: Boolean,
+            lastValidated: Boolean?,
+            lostNetworkWhileConnected: Boolean,
+            localSocksAlive: Boolean
+        ): Boolean {
+            return isTunnelActive &&
+                lastValidated == false &&
+                !lostNetworkWhileConnected &&
+                !localSocksAlive
+        }
+
         internal fun shouldFinalizeStop(stopId: Int, currentLastStartId: Int): Boolean {
             return stopId == currentLastStartId
         }

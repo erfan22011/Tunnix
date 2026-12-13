@@ -71,7 +71,7 @@ fun MainScreen(
     val isFa = currentLanguage == AppLanguage.PERSIAN
 
     val isConnected = vpnState is VpnState.Connected
-    val isConnecting = vpnState is VpnState.Connecting
+    val isConnecting = vpnState is VpnState.Connecting || vpnState is VpnState.Reconnecting
 
     val targetStatusDotColor = when {
         isConnected -> EmeraldGreen

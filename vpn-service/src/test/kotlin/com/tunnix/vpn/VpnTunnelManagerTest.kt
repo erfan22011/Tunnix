@@ -80,4 +80,62 @@ class VpnTunnelManagerTest {
         assertFalse(TunnixVpnService.shouldKeepTunForKillSwitch(null, killSwitchEnabled = true))
         assertTrue(TunnixVpnService.shouldKeepTunForKillSwitch(err, killSwitchEnabled = true))
     }
+
+    @Test
+    fun `test startup capability churn is ignored during grace window`() {
+        assertTrue(TunnixVpnService.shouldIgnoreInitialCapabilityChurn(0L))
+        assertTrue(TunnixVpnService.shouldIgnoreInitialCapabilityChurn(1500L))
+        assertTrue(TunnixVpnService.shouldIgnoreInitialCapabilityChurn(2999L))
+        assertFalse(TunnixVpnService.shouldIgnoreInitialCapabilityChurn(3000L))
+        assertFalse(TunnixVpnService.shouldIgnoreInitialCapabilityChurn(10_000L))
+    }
+
+    @Test
+    fun `test validation loss enters reconnecting only when tunnel is stalled`() {
+        // Tunnel still alive (e.g. filtered network validation probe hiccup) -> do not flicker
+        assertFalse(
+            TunnixVpnService.shouldEnterReconnectingOnValidationLoss(
+                isTunnelActive = true,
+                lastValidated = false,
+                lostNetworkWhileConnected = false,
+                localSocksAlive = true
+            )
+        )
+        // Validation already recovered -> do not flicker
+        assertFalse(
+            TunnixVpnService.shouldEnterReconnectingOnValidationLoss(
+                isTunnelActive = true,
+                lastValidated = true,
+                lostNetworkWhileConnected = false,
+                localSocksAlive = false
+            )
+        )
+        // Tunnel inactive -> do not enter reconnecting
+        assertFalse(
+            TunnixVpnService.shouldEnterReconnectingOnValidationLoss(
+                isTunnelActive = false,
+                lastValidated = false,
+                lostNetworkWhileConnected = false,
+                localSocksAlive = false
+            )
+        )
+        // Already handled by onLost -> do not duplicate
+        assertFalse(
+            TunnixVpnService.shouldEnterReconnectingOnValidationLoss(
+                isTunnelActive = true,
+                lastValidated = false,
+                lostNetworkWhileConnected = true,
+                localSocksAlive = false
+            )
+        )
+        // Tunnel active, validation lost, and local SOCKS dead -> enter reconnecting
+        assertTrue(
+            TunnixVpnService.shouldEnterReconnectingOnValidationLoss(
+                isTunnelActive = true,
+                lastValidated = false,
+                lostNetworkWhileConnected = false,
+                localSocksAlive = false
+            )
+        )
+    }
 }
