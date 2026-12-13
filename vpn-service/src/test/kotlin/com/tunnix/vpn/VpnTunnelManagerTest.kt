@@ -138,4 +138,40 @@ class VpnTunnelManagerTest {
             )
         )
     }
+
+    @Test
+    fun `test initial onAvailable never restarts core even when handle differs`() {
+        assertFalse(
+            TunnixVpnService.shouldRestartCoreOnAvailable(
+                hasReceivedInitialAvailable = false,
+                lostNetworkWhileConnected = false,
+                prevHandle = 100L,
+                newHandle = 200L
+            )
+        )
+        assertFalse(
+            TunnixVpnService.shouldRestartCoreOnAvailable(
+                hasReceivedInitialAvailable = true,
+                lostNetworkWhileConnected = false,
+                prevHandle = 100L,
+                newHandle = 100L
+            )
+        )
+        assertTrue(
+            TunnixVpnService.shouldRestartCoreOnAvailable(
+                hasReceivedInitialAvailable = true,
+                lostNetworkWhileConnected = false,
+                prevHandle = 100L,
+                newHandle = 200L
+            )
+        )
+        assertTrue(
+            TunnixVpnService.shouldRestartCoreOnAvailable(
+                hasReceivedInitialAvailable = true,
+                lostNetworkWhileConnected = true,
+                prevHandle = 100L,
+                newHandle = 100L
+            )
+        )
+    }
 }

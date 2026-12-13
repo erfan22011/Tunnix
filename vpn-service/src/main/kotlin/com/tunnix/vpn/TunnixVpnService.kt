@@ -43,10 +43,13 @@ class TunnixVpnService : VpnService() {
     private var connectivityManager: ConnectivityManager? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var networkRestartJob: Job? = null
+    private var networkLossJob: Job? = null
     private var validationLossJob: Job? = null
     private var livenessJob: Job? = null
     @Volatile
     private var lostNetworkWhileConnected: Boolean = false
+    @Volatile
+    private var hasReceivedInitialAvailable: Boolean = false
     @Volatile
     private var activeNetworkHandle: Long? = null
     @Volatile
@@ -219,7 +222,7 @@ class TunnixVpnService : VpnService() {
                         val activeNet = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                             connectivityManager?.activeNetwork
                         } else null
-                        if (activeNet != null) {
+                        if (activeNet != null && !isVpnNetwork(activeNet)) {
                             setUnderlyingNetworks(arrayOf(activeNet))
                         }
                     }
@@ -360,43 +363,58 @@ class TunnixVpnService : VpnService() {
         return "${lp.interfaceName.orEmpty()}|$addrs|$dns"
     }
 
+    private fun isVpnNetwork(network: Network, caps: NetworkCapabilities? = null): Boolean {
+        val resolved = caps ?: connectivityManager?.getNetworkCapabilities(network)
+        return resolved?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+    }
+
     private fun registerNetworkCallback() {
         unregisterNetworkCallback()
         lostNetworkWhileConnected = false
+        hasReceivedInitialAvailable = false
         hadValidationLoss = false
+        activeNetworkHandle = null
+        lastValidated = null
+        lastLinkSignature = null
+        networkLossJob?.cancel()
+        networkLossJob = null
         validationLossJob?.cancel()
         validationLossJob = null
         callbackRegisteredAtMs = android.os.SystemClock.elapsedRealtime()
 
-        // Pre-seed current default network state so initial callbacks after TUN up do not trigger false restarts
-        val initialNet = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            connectivityManager?.activeNetwork
-        } else null
-        activeNetworkHandle = initialNet?.let { getNetworkHandleCompat(it) }
-        lastValidated = initialNet?.let {
-            connectivityManager?.getNetworkCapabilities(it)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-        }
-        lastLinkSignature = initialNet?.let {
-            connectivityManager?.getLinkProperties(it)?.let { lp -> buildLinkSignature(lp) }
-        }
-
         networkCallback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
                 serviceScope.launch(Dispatchers.Main) {
-                    if (!isTunnelActive) return@launch
+                    if (!isTunnelActive || isVpnNetwork(network)) return@launch
+                    networkLossJob?.cancel()
+                    networkLossJob = null
+                    validationLossJob?.cancel()
+                    validationLossJob = null
                     runCatching { setUnderlyingNetworks(arrayOf(network)) }
+
                     val handle = getNetworkHandleCompat(network)
                     val prevHandle = activeNetworkHandle
                     activeNetworkHandle = handle
-                    hadValidationLoss = false
-                    validationLossJob?.cancel()
-                    validationLossJob = null
                     lastValidated = connectivityManager?.getNetworkCapabilities(network)
                         ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
                     lastLinkSignature = connectivityManager?.getLinkProperties(network)
                         ?.let { buildLinkSignature(it) }
-                    val needsCoreRestart = lostNetworkWhileConnected || (prevHandle != null && prevHandle != handle)
+
+                    if (!hasReceivedInitialAvailable) {
+                        hasReceivedInitialAvailable = true
+                        lostNetworkWhileConnected = false
+                        hadValidationLoss = false
+                        return@launch
+                    }
+
+                    val needsCoreRestart = shouldRestartCoreOnAvailable(
+                        hasReceivedInitialAvailable = true,
+                        lostNetworkWhileConnected = lostNetworkWhileConnected,
+                        prevHandle = prevHandle,
+                        newHandle = handle
+                    )
                     lostNetworkWhileConnected = false
+                    hadValidationLoss = false
 
                     val current = activeServer
                     if (current != null && needsCoreRestart && tunDescriptor != null) {
@@ -409,28 +427,33 @@ class TunnixVpnService : VpnService() {
 
             override fun onLost(network: Network) {
                 serviceScope.launch(Dispatchers.Main) {
-                    if (!isTunnelActive) return@launch
+                    if (!isTunnelActive || isVpnNetwork(network)) return@launch
                     val handle = getNetworkHandleCompat(network)
                     val currentHandle = activeNetworkHandle
-                    if (currentHandle != null && handle != currentHandle) {
-                        return@launch // Ignore loss of an old/replaced network
+                    if (currentHandle == null || handle != currentHandle) {
+                        return@launch // Ignore loss of an uninitialized, old, or replaced network
                     }
                     lostNetworkWhileConnected = true
-                    hadValidationLoss = true
+                    lastValidated = false
                     validationLossJob?.cancel()
                     validationLossJob = null
-                    lastValidated = false
-                    runCatching { setUnderlyingNetworks(null) }
-                    VpnTunnelManager.updateState(VpnState.Reconnecting)
+                    networkLossJob?.cancel()
+                    networkLossJob = serviceScope.launch {
+                        delay(NETWORK_LOSS_DEBOUNCE_MS)
+                        if (!isTunnelActive || !lostNetworkWhileConnected) return@launch
+                        hadValidationLoss = true
+                        runCatching { setUnderlyingNetworks(null) }
+                        VpnTunnelManager.updateState(VpnState.Reconnecting)
+                    }
                 }
             }
 
             override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
                 serviceScope.launch(Dispatchers.Main) {
-                    if (!isTunnelActive) return@launch
+                    if (!isTunnelActive || isVpnNetwork(network, networkCapabilities)) return@launch
                     val handle = getNetworkHandleCompat(network)
                     val currentHandle = activeNetworkHandle
-                    if (currentHandle != null && handle != currentHandle) return@launch
+                    if (currentHandle == null || handle != currentHandle) return@launch
 
                     val validated = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
                     val prevValidated = lastValidated
@@ -476,21 +499,26 @@ class TunnixVpnService : VpnService() {
 
             override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
                 serviceScope.launch(Dispatchers.Main) {
-                    if (!isTunnelActive) return@launch
+                    if (!isTunnelActive || isVpnNetwork(network)) return@launch
                     val handle = getNetworkHandleCompat(network)
                     val currentHandle = activeNetworkHandle
-                    if (currentHandle != null && handle != currentHandle) return@launch
+                    if (currentHandle == null || handle != currentHandle) return@launch
 
                     val sig = buildLinkSignature(linkProperties)
                     val prevSig = lastLinkSignature
                     lastLinkSignature = sig
-                    // Ignore initial TUN setup link churn within the first 1500ms
-                    if (android.os.SystemClock.elapsedRealtime() - callbackRegisteredAtMs < 1500L) {
+                    val elapsed = android.os.SystemClock.elapsedRealtime() - callbackRegisteredAtMs
+                    if (shouldIgnoreInitialCapabilityChurn(elapsed)) {
                         return@launch
                     }
                     val current = activeServer ?: return@launch
                     if (prevSig != null && prevSig != sig && tunDescriptor != null) {
-                        scheduleCoreRestartOnNetworkChange(current)
+                        val localSocksAlive = withContext(Dispatchers.IO) {
+                            XrayCoreController.probeLocalSocksAlive()
+                        }
+                        if (!localSocksAlive) {
+                            scheduleCoreRestartOnNetworkChange(current)
+                        }
                     }
                 }
             }
@@ -563,6 +591,8 @@ class TunnixVpnService : VpnService() {
     private fun unregisterNetworkCallback() {
         networkRestartJob?.cancel()
         networkRestartJob = null
+        networkLossJob?.cancel()
+        networkLossJob = null
         validationLossJob?.cancel()
         validationLossJob = null
         try {
@@ -598,6 +628,17 @@ class TunnixVpnService : VpnService() {
     companion object {
         internal const val STARTUP_CAPABILITY_GRACE_MS = 3000L
         internal const val VALIDATION_LOSS_DEBOUNCE_MS = 1800L
+        internal const val NETWORK_LOSS_DEBOUNCE_MS = 1000L
+
+        internal fun shouldRestartCoreOnAvailable(
+            hasReceivedInitialAvailable: Boolean,
+            lostNetworkWhileConnected: Boolean,
+            prevHandle: Long?,
+            newHandle: Long
+        ): Boolean {
+            if (!hasReceivedInitialAvailable) return false
+            return lostNetworkWhileConnected || (prevHandle != null && prevHandle != newHandle)
+        }
 
         internal fun shouldIgnoreInitialCapabilityChurn(elapsedSinceRegisteredMs: Long): Boolean {
             return elapsedSinceRegisteredMs < STARTUP_CAPABILITY_GRACE_MS
