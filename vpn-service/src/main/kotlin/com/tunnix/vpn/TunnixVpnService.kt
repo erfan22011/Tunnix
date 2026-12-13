@@ -21,6 +21,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -36,6 +37,11 @@ class TunnixVpnService : VpnService() {
     private var activeServer: ServerConfig? = null
     private var connectivityManager: ConnectivityManager? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var networkRestartJob: Job? = null
+    @Volatile
+    private var lostNetworkWhileConnected: Boolean = false
+    @Volatile
+    private var activeNetworkHandle: Long? = null
 
     private var transitionJob: Job? = null
     private var lastStartId: Int = 0
@@ -294,19 +300,30 @@ class TunnixVpnService : VpnService() {
 
     private fun registerNetworkCallback() {
         unregisterNetworkCallback()
+        lostNetworkWhileConnected = false
+        activeNetworkHandle = null
 
         networkCallback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
                 try {
                     setUnderlyingNetworks(arrayOf(network))
                 } catch (_: Exception) {}
+                val handle = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) network.networkHandle else network.hashCode().toLong()
+                val prevHandle = activeNetworkHandle
+                activeNetworkHandle = handle
+                val needsCoreRestart = lostNetworkWhileConnected || (prevHandle != null && prevHandle != handle)
+                lostNetworkWhileConnected = false
+
                 val current = activeServer
-                if (current != null && VpnTunnelManager.vpnState.value is VpnState.Reconnecting) {
+                if (current != null && needsCoreRestart && tunDescriptor != null) {
+                    scheduleCoreRestartOnNetworkChange(current)
+                } else if (current != null && VpnTunnelManager.vpnState.value is VpnState.Reconnecting) {
                     VpnTunnelManager.updateState(VpnState.Connected(current.displayName))
                 }
             }
 
             override fun onLost(network: Network) {
+                lostNetworkWhileConnected = true
                 try {
                     setUnderlyingNetworks(null)
                 } catch (_: Exception) {}
@@ -336,7 +353,36 @@ class TunnixVpnService : VpnService() {
         } catch (_: Exception) {}
     }
 
+    private fun scheduleCoreRestartOnNetworkChange(server: ServerConfig) {
+        networkRestartJob?.cancel()
+        networkRestartJob = serviceScope.launch {
+            delay(350L)
+            serviceMutex.withLock {
+                val fd = tunDescriptor?.fd ?: return@withLock
+                if (activeServer?.id != server.id) return@withLock
+                VpnTunnelManager.updateState(VpnState.Reconnecting)
+                withContext(Dispatchers.IO) {
+                    XrayCoreController.stop()
+                }
+                val configJson = withContext(Dispatchers.IO) {
+                    XrayCoreController.initEnvironment(filesDir)
+                    val dlConfig = CentralConfigRepository.getConfig()
+                    XrayConfigGenerator.generate(server, customDownloadSettings = dlConfig)
+                }
+                val restartRes = XrayCoreController.start(configJson, fd)
+                if (restartRes.isSuccess) {
+                    VpnTunnelManager.updateState(VpnState.Connected(server.displayName))
+                } else {
+                    val err = restartRes.exceptionOrNull()?.message ?: "خطا در اتصال مجدد هسته"
+                    handleError(err)
+                }
+            }
+        }
+    }
+
     private fun unregisterNetworkCallback() {
+        networkRestartJob?.cancel()
+        networkRestartJob = null
         try {
             networkCallback?.let { connectivityManager?.unregisterNetworkCallback(it) }
         } catch (_: Exception) {}

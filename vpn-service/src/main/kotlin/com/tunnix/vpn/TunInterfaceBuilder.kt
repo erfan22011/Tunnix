@@ -48,8 +48,6 @@ object TunInterfaceBuilder {
             builder.addRoute("::", 0)
             ipv6Success = true
         } catch (e: Exception) {
-            // Fallback: capture global unicast IPv6 (2000::/3) into TUN to prevent IPv6 leaks if ::/0 is rejected
-            runCatching { builder.addRoute("2000::", 3) }
             android.util.Log.w(
                 "TunInterfaceBuilder",
                 "IPv6 TUN configuration failed on this device - IPv6 traffic may not be captured by TUN / هشدار: راه‌اندازی اینترفیس IPv6 ناموفق بود",

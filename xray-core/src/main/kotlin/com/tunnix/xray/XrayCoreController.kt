@@ -122,8 +122,12 @@ object XrayCoreController {
         lastUplinkBytes = 0L
         lastDownlinkBytes = 0L
         return try {
-            stopNativeCore()
-            true
+            val stopped = stopNativeCore()
+            // Allow native Go/Xray goroutines and sockets to release cleanly before immediate restart
+            try {
+                Thread.sleep(100L)
+            } catch (_: InterruptedException) {}
+            stopped
         } catch (_: Exception) {
             false
         }

@@ -508,6 +508,11 @@ object XrayConfigGenerator {
             streamSettings.add("httpSettings", httpObj)
         }
 
+        val sockoptObj = JsonObject().apply {
+            addProperty("tcpKeepAliveInterval", 30)
+        }
+        streamSettings.add("sockopt", sockoptObj)
+
         outbound.add("streamSettings", streamSettings)
         return outbound
     }
