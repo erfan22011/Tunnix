@@ -174,6 +174,8 @@
         upToDateDesc: 'شما هم‌اکنون از آخرین نسخه رسمی Tunnix استفاده می‌کنید و نیازی به دانلود مجدد نیست.',
         downloadedBtn: 'دانلود انجام شد ✓',
         downloadingBtn: 'در حال دانلود...',
+        installNowBtn: '📲 نصب نسخه جدید',
+        startingDl: 'در حال شروع دانلود واقعی...',
         downloading: 'در حال دریافت فایل نصب...',
         browserDl: 'دانلود از طریق مرورگر آغاز شد',
         installGuide: 'پس از تکمیل دانلود در نوار اعلان گوشی، روی فایل APK بزنید و Install را انتخاب کنید.',
@@ -195,6 +197,8 @@
         upToDateDesc: 'You are already running the latest official version of Tunnix. No download is needed.',
         downloadedBtn: 'Downloaded ✓',
         downloadingBtn: 'Downloading...',
+        installNowBtn: '📲 Install Update',
+        startingDl: 'Starting real download...',
         downloading: 'Downloading APK...',
         browserDl: 'Browser download started',
         installGuide: 'When download completes in your browser notification bar, tap the APK file and choose Install.',
@@ -275,6 +279,37 @@
       if (hint !== undefined) pHint.textContent = hint;
     }
 
+    window.onNativeDownloadProgress = function(pct, received, total, status) {
+      const t = i18n[lang];
+      const dlBtn = document.getElementById('apkDownloadBtn');
+      if (status === 'failed') {
+        downloadLocked = false;
+        if (dlBtn) {
+          dlBtn.disabled = false;
+          dlBtn.style.opacity = '1';
+          dlBtn.style.cursor = 'pointer';
+          const titleEl = dlBtn.querySelector('.apk-title');
+          if (titleEl) titleEl.textContent = t.universal;
+        }
+        setProgress(0, t.err, t.retry);
+        return;
+      }
+      const sizeInfo = total > 0 ? ` (${fmtMb(received)} / ${fmtMb(total)})` : '';
+      if (status === 'success') {
+        setProgress(100, t.done + sizeInfo, t.installGuide);
+        if (dlBtn) {
+          dlBtn.disabled = false;
+          dlBtn.style.opacity = '1';
+          dlBtn.style.cursor = 'pointer';
+          const titleEl = dlBtn.querySelector('.apk-title');
+          if (titleEl) titleEl.textContent = t.installNowBtn;
+          dlBtn.onclick = () => { window.location.href = 'tunnix-install://open'; };
+        }
+      } else {
+        setProgress(pct, `${t.downloading}${sizeInfo}`, t.installGuide);
+      }
+    };
+
     async function startDownload(asset, btnEl) {
       if (downloadLocked) return;
       downloadLocked = true;
@@ -286,23 +321,12 @@
         const titleEl = btnEl.querySelector('.apk-title');
         if (titleEl) titleEl.textContent = t.downloadingBtn;
       }
-      setProgress(4, t.downloading, t.installGuide);
       if (isEmbed) {
-        let pct = 15;
-        const timer = setInterval(() => {
-          pct = Math.min(100, pct + 17);
-          setProgress(pct, pct >= 100 ? t.browserDl : t.downloading, t.installGuide);
-          if (pct >= 100) {
-            clearInterval(timer);
-            if (btnEl) {
-              const titleEl = btnEl.querySelector('.apk-title');
-              if (titleEl) titleEl.textContent = t.downloadedBtn;
-            }
-          }
-        }, 240);
+        setProgress(0, t.startingDl, t.installGuide);
         window.location.href = asset.browser_download_url;
         return;
       }
+      setProgress(4, t.downloading, t.installGuide);
       try {
         const res = await fetch(asset.browser_download_url, { mode: 'cors' });
         if (!res.ok || !res.body) throw new Error('fallback');
@@ -393,6 +417,7 @@
       if (apks.length > 0) {
         const asset = apks[0];
         const btn = document.createElement('button');
+        btn.id = 'apkDownloadBtn';
         btn.type = 'button';
         btn.className = 'apk-btn primary';
         btn.disabled = downloadLocked;
