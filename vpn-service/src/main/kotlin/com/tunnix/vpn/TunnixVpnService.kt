@@ -218,9 +218,7 @@ class TunnixVpnService : VpnService() {
                             setUnderlyingNetworks(arrayOf(activeNet))
                         }
                     }
-                    val coreTunFd = runCatching {
-                        ParcelFileDescriptor.dup(newTun.fileDescriptor).detachFd()
-                    }.getOrElse { newTun.fd }
+                    val coreTunFd = newTun.fd
 
                     // 5. Initialize Xray environment & generate JSON config on IO dispatcher
                     val configJson = withContext(Dispatchers.IO) {
@@ -473,9 +471,7 @@ class TunnixVpnService : VpnService() {
                 withContext(Dispatchers.IO) {
                     XrayCoreController.stop()
                 }
-                val dupFd = runCatching {
-                    ParcelFileDescriptor.dup(pfd.fileDescriptor).detachFd()
-                }.getOrElse { pfd.fd }
+                val dupFd = pfd.fd
                 val configJson = withContext(Dispatchers.IO) {
                     XrayCoreController.initEnvironment(filesDir)
                     val dlConfig = CentralConfigRepository.getConfig()

@@ -98,6 +98,7 @@ object VpnTunnelManager {
     }
 
     fun stopVpn(context: Context) {
+        activeServer = null
         val callback = stopServiceCallback
         if (callback != null) {
             try {
