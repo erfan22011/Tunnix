@@ -6,8 +6,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.net.InetSocketAddress
-import java.net.Socket
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock as withNativeLock
@@ -151,25 +149,17 @@ object XrayCoreController {
     }
 
     /**
-     * Lightweight data-plane liveness check against the local Xray SOCKS5 inbound (127.0.0.1:10808).
-     * Verifies that the local proxy loop is accepting connections and completing SOCKS5 greeting.
+     * Lightweight liveness check against the active native Xray CoreController bridge.
+     * Queries outbound stats directly via JNI without opening any unauthenticated local proxy port.
      */
     suspend fun probeLocalSocksAlive(timeoutMs: Int = 2500): Boolean = withContext(Dispatchers.IO) {
         if (bypassNativeCoreForTesting) return@withContext isCoreRunning.get()
         if (!isCoreRunning.get()) return@withContext false
+        val controller = coreController ?: return@withContext false
         return@withContext try {
-            Socket().use { socket ->
-                socket.soTimeout = timeoutMs
-                socket.connect(InetSocketAddress("127.0.0.1", 10808), timeoutMs)
-                val out = socket.getOutputStream()
-                val inp = socket.getInputStream()
-                out.write(byteArrayOf(0x05, 0x01, 0x00))
-                out.flush()
-                val ver = inp.read()
-                val method = inp.read()
-                ver == 0x05 && method == 0x00
-            }
-        } catch (_: Exception) {
+            controller.queryAllOutboundTrafficStats()
+            isCoreRunning.get()
+        } catch (_: Throwable) {
             false
         }
     }

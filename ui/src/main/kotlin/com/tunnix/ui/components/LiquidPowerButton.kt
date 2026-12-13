@@ -280,7 +280,10 @@ fun LiquidPowerButton(
                     tint = activeColor,
                     modifier = Modifier
                         .size(46.dp)
-                        .scale(iconScale)
+                        .graphicsLayer {
+                            scaleX = iconScale
+                            scaleY = iconScale
+                        }
                 )
 
                 Spacer(modifier = Modifier.height(8.dp))

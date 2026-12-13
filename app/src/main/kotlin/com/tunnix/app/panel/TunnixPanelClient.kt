@@ -248,7 +248,7 @@ class TunnixPanelClient(private val context: Context) {
                 val token = root.getAsJsonObject("data")?.get("device_token")?.asString
                 if (!token.isNullOrBlank()) {
                     saveDeviceToken(token)
-                    return@use true
+                    return@withContext true
                 }
             }
             val errCode = root?.getAsJsonObject("error")?.get("code")?.asString
@@ -264,7 +264,7 @@ class TunnixPanelClient(private val context: Context) {
                     val token = retryRoot.getAsJsonObject("data")?.get("device_token")?.asString
                     if (!token.isNullOrBlank()) {
                         saveDeviceToken(token)
-                        return@use true
+                        return@withContext true
                     }
                 }
             }
