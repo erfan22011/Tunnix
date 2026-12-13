@@ -127,7 +127,14 @@ class XrayConfigGeneratorTest {
         assertEquals(443, s.get("port").asInt)
         assertEquals("chacha20-ietf-poly1305", s.get("method").asString)
         assertEquals("dummy_ss_password_123", s.get("password").asString)
-        assertTrue(s.get("uot").asBoolean)
+        assertTrue(!s.has("uot") || !s.get("uot").asBoolean)
+
+        // When uot=true is explicitly requested, uot should be enabled
+        val uotServer = server.copy(queryParams = mapOf("uot" to "true"))
+        val uotRoot = JsonParser.parseString(XrayConfigGenerator.generate(uotServer)).asJsonObject
+        val uotProxy = uotRoot.getAsJsonArray("outbounds").first { it.asJsonObject.get("tag").asString == "proxy" }.asJsonObject
+        val uotNode = uotProxy.getAsJsonObject("settings").getAsJsonArray("servers")[0].asJsonObject
+        assertTrue(uotNode.get("uot").asBoolean)
     }
 
     @Test
