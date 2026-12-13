@@ -145,12 +145,19 @@ object AppUpdater {
         return "${PWA_UPDATE_URL}?v=${Uri.encode(currentVer)}&embed=1&lang=$lang&theme=$theme"
     }
 
-    fun enqueueSystemDownload(context: Context, url: String, fileName: String): Boolean {
-        if (!isAllowedDownloadUrl(url)) return false
+    data class DownloadProgressInfo(
+        val status: Int,
+        val percent: Int,
+        val downloadedBytes: Long,
+        val totalBytes: Long
+    )
+
+    fun enqueueSystemDownload(context: Context, url: String, fileName: String): Long {
+        if (!isAllowedDownloadUrl(url)) return -1L
         val safeName = fileName.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "Tunnix-update.apk" }
         return try {
             val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
-                ?: return openUpdatePwa(context, url)
+                ?: return -1L
             val req = DownloadManager.Request(Uri.parse(url)).apply {
                 setTitle(safeName)
                 setMimeType("application/vnd.android.package-archive")
@@ -164,7 +171,6 @@ object AppUpdater {
                 }
             }
             dm.enqueue(req)
-            true
         } catch (_: Throwable) {
             try {
                 val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
@@ -173,10 +179,47 @@ object AppUpdater {
                     }
                 }
                 context.startActivity(intent)
-                true
-            } catch (_: Throwable) {
-                false
+            } catch (_: Throwable) {}
+            -1L
+        }
+    }
+
+    fun queryDownloadProgress(context: Context, downloadId: Long): DownloadProgressInfo? {
+        if (downloadId <= 0L) return null
+        return try {
+            val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager ?: return null
+            val query = DownloadManager.Query().setFilterById(downloadId)
+            dm.query(query)?.use { cursor ->
+                if (!cursor.moveToFirst()) return null
+                val statusIdx = cursor.getColumnIndex(DownloadManager.COLUMN_STATUS)
+                val dlIdx = cursor.getColumnIndex(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
+                val totIdx = cursor.getColumnIndex(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
+                val status = if (statusIdx >= 0) cursor.getInt(statusIdx) else DownloadManager.STATUS_RUNNING
+                val downloaded = if (dlIdx >= 0) cursor.getLong(dlIdx).coerceAtLeast(0L) else 0L
+                val total = if (totIdx >= 0) cursor.getLong(totIdx).coerceAtLeast(0L) else 0L
+                val pct = when {
+                    status == DownloadManager.STATUS_SUCCESSFUL -> 100
+                    total > 0L -> ((downloaded * 100L) / total).toInt().coerceIn(0, 100)
+                    else -> 0
+                }
+                DownloadProgressInfo(status, pct, downloaded, total)
             }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    fun openDownloadedApkOrDownloads(context: Context, downloadId: Long): Boolean {
+        return try {
+            val intent = Intent(DownloadManager.ACTION_VIEW_DOWNLOADS).apply {
+                if (context !is Activity) {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            }
+            context.startActivity(intent)
+            true
+        } catch (_: Throwable) {
+            false
         }
     }
 

@@ -287,6 +287,14 @@ class MainActivity : ComponentActivity() {
                                 onDownloadRequested = { dlUrl, fileName ->
                                     AppUpdater.enqueueSystemDownload(this@MainActivity, dlUrl, fileName)
                                 },
+                                queryDownloadProgress = { dlId ->
+                                    AppUpdater.queryDownloadProgress(this@MainActivity, dlId)?.let {
+                                        listOf(it.status.toLong(), it.percent.toLong(), it.downloadedBytes, it.totalBytes)
+                                    }
+                                },
+                                onInstallRequested = { dlId ->
+                                    AppUpdater.openDownloadedApkOrDownloads(this@MainActivity, dlId)
+                                },
                                 onDismiss = { showUpdateWebDialog = false }
                             )
 

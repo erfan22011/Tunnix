@@ -653,22 +653,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun checkForUpdates(silent: Boolean = false) {
         if (_uiState.value.updateState is UpdateState.Downloading) return
-        if (silent) {
-            val lastPrompt = AppSettingsDataStore.getLastUpdatePromptTime(getApplication())
-            if (System.currentTimeMillis() - lastPrompt < UPDATE_PROMPT_INTERVAL_MS) {
-                return
-            }
-        } else {
+        if (!silent) {
             _uiState.value = _uiState.value.copy(updateState = UpdateState.Checking)
         }
         viewModelScope.launch {
+            val shouldPrompt = { info: AppUpdateInfo ->
+                if (!silent || info.isForced) {
+                    true
+                } else {
+                    val lastPrompt = AppSettingsDataStore.getLastUpdatePromptTime(getApplication())
+                    val lastVer = AppSettingsDataStore.getLastPromptedVersion(getApplication())
+                    val sameVerWithinDay = lastVer == info.versionName &&
+                        (System.currentTimeMillis() - lastPrompt < UPDATE_PROMPT_INTERVAL_MS)
+                    !sameVerWithinDay
+                }
+            }
+
             val panelUpdate = panelClient.fetchLatestVersionFromPanel()
             if (panelUpdate != null) {
                 hasCheckedUpdateInSession = true
-                if (silent) {
+                if (shouldPrompt(panelUpdate)) {
                     AppSettingsDataStore.setLastUpdatePromptTime(getApplication(), System.currentTimeMillis())
+                    AppSettingsDataStore.setLastPromptedVersion(getApplication(), panelUpdate.versionName)
+                    _uiState.value = _uiState.value.copy(updateState = UpdateState.Available(panelUpdate))
                 }
-                _uiState.value = _uiState.value.copy(updateState = UpdateState.Available(panelUpdate))
                 return@launch
             }
 
@@ -676,10 +684,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             result.onSuccess { info ->
                 hasCheckedUpdateInSession = true
                 if (info != null) {
-                    if (silent) {
+                    if (shouldPrompt(info)) {
                         AppSettingsDataStore.setLastUpdatePromptTime(getApplication(), System.currentTimeMillis())
+                        AppSettingsDataStore.setLastPromptedVersion(getApplication(), info.versionName)
+                        _uiState.value = _uiState.value.copy(updateState = UpdateState.Available(info))
                     }
-                    _uiState.value = _uiState.value.copy(updateState = UpdateState.Available(info))
                 } else if (!silent) {
                     _uiState.value = _uiState.value.copy(updateState = UpdateState.UpToDate)
                 }

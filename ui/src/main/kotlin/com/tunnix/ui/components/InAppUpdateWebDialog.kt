@@ -1,6 +1,7 @@
 package com.tunnix.ui.components
 
 import android.annotation.SuppressLint
+import android.app.DownloadManager
 import android.graphics.Color as AndroidColor
 import android.net.Uri
 import android.webkit.DownloadListener
@@ -27,19 +28,25 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.InstallMobile
 import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -49,6 +56,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.tunnix.core.models.AppLanguage
 import com.tunnix.ui.theme.EmeraldGreen
 import com.tunnix.ui.theme.TunnixStyle
+import kotlinx.coroutines.delay
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -58,12 +66,49 @@ fun InAppUpdateWebDialog(
     language: AppLanguage,
     isDark: Boolean,
     isUrlAllowed: (String) -> Boolean,
-    onDownloadRequested: (downloadUrl: String, fileName: String) -> Unit,
+    onDownloadRequested: (downloadUrl: String, fileName: String) -> Long,
+    queryDownloadProgress: (downloadId: Long) -> List<Long>?,
+    onInstallRequested: (downloadId: Long) -> Unit,
     onDismiss: () -> Unit
 ) {
     if (!visible) return
     val isFa = language == AppLanguage.PERSIAN
     var isPageLoading by remember(url) { mutableStateOf(true) }
+    var activeDownloadId by remember(url) { mutableLongStateOf(-1L) }
+    var isDownloadComplete by remember(url) { mutableStateOf(false) }
+    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+
+    LaunchedEffect(activeDownloadId) {
+        if (activeDownloadId <= 0L) return@LaunchedEffect
+        isDownloadComplete = false
+        while (true) {
+            val info = queryDownloadProgress(activeDownloadId)
+            if (info != null && info.size >= 4) {
+                val statusCode = info[0].toInt()
+                val pct = info[1].toInt()
+                val dl = info[2]
+                val tot = info[3]
+                val statusStr = when (statusCode) {
+                    DownloadManager.STATUS_SUCCESSFUL -> "success"
+                    DownloadManager.STATUS_FAILED -> "failed"
+                    else -> "running"
+                }
+                webViewRef?.evaluateJavascript(
+                    "window.onNativeDownloadProgress && window.onNativeDownloadProgress($pct, $dl, $tot, '$statusStr')",
+                    null
+                )
+                if (statusCode == DownloadManager.STATUS_SUCCESSFUL) {
+                    isDownloadComplete = true
+                    break
+                }
+                if (statusCode == DownloadManager.STATUS_FAILED) {
+                    activeDownloadId = -1L
+                    break
+                }
+            }
+            delay(300L)
+        }
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -76,7 +121,7 @@ fun InAppUpdateWebDialog(
         Column(
             modifier = Modifier
                 .fillMaxWidth(0.94f)
-                .fillMaxHeight(0.82f)
+                .fillMaxHeight(0.84f)
                 .clip(RoundedCornerShape(24.dp))
                 .background(TunnixStyle.glass.surface)
                 .border(1.dp, TunnixStyle.glass.glassBorder, RoundedCornerShape(24.dp))
@@ -130,11 +175,16 @@ fun InAppUpdateWebDialog(
                 }
             }
 
-            Box(modifier = Modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+            ) {
                 AndroidView(
                     modifier = Modifier.fillMaxSize(),
                     factory = { ctx ->
                         WebView(ctx).apply {
+                            webViewRef = this
                             setBackgroundColor(
                                 if (isDark) AndroidColor.parseColor("#0B0E14")
                                 else AndroidColor.parseColor("#F1F5F9")
@@ -153,6 +203,10 @@ fun InAppUpdateWebDialog(
                                 ): Boolean {
                                     val target = request?.url?.toString().orEmpty()
                                     if (target.isBlank()) return true
+                                    if (target.startsWith("tunnix-install://")) {
+                                        onInstallRequested(activeDownloadId)
+                                        return true
+                                    }
                                     val uri = Uri.parse(target)
                                     val host = uri.host?.lowercase().orEmpty()
                                     if (host == "erfan22011.github.io" && uri.path.orEmpty().startsWith("/Tunnix")) {
@@ -164,7 +218,8 @@ fun InAppUpdateWebDialog(
                                             null,
                                             "application/vnd.android.package-archive"
                                         )
-                                        onDownloadRequested(target, fileName)
+                                        val id = onDownloadRequested(target, fileName)
+                                        if (id > 0L) activeDownloadId = id
                                         return true
                                     }
                                     return true
@@ -182,7 +237,8 @@ fun InAppUpdateWebDialog(
                                         contentDisposition,
                                         mimeType ?: "application/vnd.android.package-archive"
                                     )
-                                    onDownloadRequested(dlUrl, fileName)
+                                    val id = onDownloadRequested(dlUrl, fileName)
+                                    if (id > 0L) activeDownloadId = id
                                 }
                             })
 
@@ -200,6 +256,40 @@ fun InAppUpdateWebDialog(
                             color = EmeraldGreen,
                             modifier = Modifier.size(34.dp),
                             strokeWidth = 3.dp
+                        )
+                    }
+                }
+            }
+
+            if (isDownloadComplete) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(TunnixStyle.glass.cardGlass)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Button(
+                        onClick = { onInstallRequested(activeDownloadId) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = EmeraldGreen,
+                            contentColor = Color.Black
+                        )
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.InstallMobile,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (isFa) "نصب نسخه جدید (باز کردن دانلودها)" else "Install Update (Open Downloads)",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp
                         )
                     }
                 }
