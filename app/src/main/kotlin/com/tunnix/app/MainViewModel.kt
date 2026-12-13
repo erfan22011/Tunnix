@@ -167,7 +167,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             if (syncRes != null) {
                 announcementsEnabled = syncRes.announcementsEnabled
-                if (dataStore.isTelemetryEnabled()) {
+                if (AppSettingsDataStore.isTelemetryEnabled(getApplication())) {
                     panelClient.sendDebugLog(
                         category = "config_sync",
                         severity = "info",
@@ -339,7 +339,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         TrafficMonitorRepository.stopMonitoring()
                         viewModelScope.launch {
                             panelClient.sendHeartbeat("disconnected")
-                            if (dataStore.isTelemetryEnabled()) {
+                            if (AppSettingsDataStore.isTelemetryEnabled(getApplication())) {
                                 panelClient.sendDebugLog(
                                     category = "xray_handshake",
                                     severity = "error",
