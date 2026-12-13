@@ -38,11 +38,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -65,44 +65,51 @@ fun LiquidPowerButton(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
 
-    val infiniteTransition = rememberInfiniteTransition(label = "power_pulse")
-
-    // Rotation animation for Connecting state
-    val rotationAngle by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1400, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "rotation"
-    )
-
-    // Pulse animation for Connected state
-    val pulseScale by infiniteTransition.animateFloat(
-        initialValue = 1.0f,
-        targetValue = 1.05f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1600, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulse"
-    )
-
-    // Connecting wave pulse for outer halo
-    val connectingHaloAlpha by infiniteTransition.animateFloat(
-        initialValue = 0.2f,
-        targetValue = 0.6f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(900, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "connectingHalo"
-    )
-
     val isConnected = vpnState is VpnState.Connected
-    val isConnecting = vpnState is VpnState.Connecting
+    val isConnecting = vpnState is VpnState.Connecting || vpnState is VpnState.Reconnecting
     val isError = vpnState is VpnState.Error
+
+    val rotationAngle = if (isConnecting) {
+        val infiniteTransition = rememberInfiniteTransition(label = "power_connect_rot")
+        val anim by infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1400, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "rotation"
+        )
+        anim
+    } else 0f
+
+    val connectingHaloAlpha = if (isConnecting) {
+        val infiniteTransition = rememberInfiniteTransition(label = "power_connect_halo")
+        val anim by infiniteTransition.animateFloat(
+            initialValue = 0.2f,
+            targetValue = 0.6f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(900, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "connectingHalo"
+        )
+        anim
+    } else 0.2f
+
+    val pulseScale = if (isConnected) {
+        val infiniteTransition = rememberInfiniteTransition(label = "power_connected_pulse")
+        val anim by infiniteTransition.animateFloat(
+            initialValue = 1.0f,
+            targetValue = 1.05f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1600, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "pulse"
+        )
+        anim
+    } else 1.0f
 
     val targetActiveColor = when {
         isConnected -> EmeraldGreen
@@ -162,7 +169,10 @@ fun LiquidPowerButton(
     Box(
         modifier = modifier
             .size(size)
-            .scale(overallScale),
+            .graphicsLayer {
+                scaleX = overallScale
+                scaleY = overallScale
+            },
         contentAlignment = Alignment.Center
     ) {
         // Outer concentric rings and animation

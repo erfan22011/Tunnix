@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
+import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
@@ -21,6 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -32,10 +34,26 @@ class TunnixVpnService : VpnService() {
     private val serviceScope = CoroutineScope(Dispatchers.Main + Job())
     private val serviceMutex = Mutex()
 
+    @Volatile
     private var tunDescriptor: ParcelFileDescriptor? = null
+    @Volatile
     private var activeServer: ServerConfig? = null
+    @Volatile
+    private var isTunnelActive: Boolean = false
     private var connectivityManager: ConnectivityManager? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var networkRestartJob: Job? = null
+    private var livenessJob: Job? = null
+    @Volatile
+    private var lostNetworkWhileConnected: Boolean = false
+    @Volatile
+    private var activeNetworkHandle: Long? = null
+    @Volatile
+    private var lastValidated: Boolean? = null
+    @Volatile
+    private var lastLinkSignature: String? = null
+    @Volatile
+    private var networkRestartAttempt: Int = 0
 
     private var transitionJob: Job? = null
     private var lastStartId: Int = 0
@@ -43,10 +61,13 @@ class TunnixVpnService : VpnService() {
     override fun onCreate() {
         super.onCreate()
         connectivityManager = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        VpnTunnelManager.stopServiceCallback = { stopTunnel() }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         lastStartId = startId
+        VpnTunnelManager.killSwitchEnabled = getSharedPreferences("tunnix_fast_cache", Context.MODE_PRIVATE)
+            .getBoolean("fast_cached_kill_switch_enabled", VpnTunnelManager.killSwitchEnabled)
         val action = intent?.action ?: return START_NOT_STICKY
 
         when (action) {
@@ -91,6 +112,18 @@ class TunnixVpnService : VpnService() {
                 }
             }
             VpnTunnelManager.ACTION_STOP -> {
+                if (!isTunnelActive && tunDescriptor == null) {
+                    val notification = VpnNotificationHelper.createNotification(this, activeServer, VpnState.Disconnected)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        startForeground(
+                            VpnNotificationHelper.NOTIFICATION_ID,
+                            notification,
+                            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                        )
+                    } else {
+                        startForeground(VpnNotificationHelper.NOTIFICATION_ID, notification)
+                    }
+                }
                 stopTunnel()
             }
         }
@@ -115,6 +148,12 @@ class TunnixVpnService : VpnService() {
     ) {
         // Cancel any pending transition to prevent start/stop interleaving races
         transitionJob?.cancel()
+        livenessJob?.cancel()
+        livenessJob = null
+        XrayCoreController.onUnexpectedShutdown = null
+        unregisterNetworkCallback()
+        isTunnelActive = true
+        networkRestartAttempt = 0
         activeServer = server
         VpnTunnelManager.updateState(VpnState.Connecting)
 
@@ -133,8 +172,11 @@ class TunnixVpnService : VpnService() {
         transitionJob = serviceScope.launch {
             serviceMutex.withLock {
                 try {
-                    // 2. Clean up any previous tunnel state to prevent resource leaks
-                    closeTunSilently()
+                    // 2. Stop previous core; keep previous TUN open during server switch if Kill Switch is active
+                    val previousTun = if (VpnTunnelManager.killSwitchEnabled) tunDescriptor else null
+                    if (!VpnTunnelManager.killSwitchEnabled) {
+                        closeTunSilently()
+                    }
                     withContext(Dispatchers.IO) {
                         XrayCoreController.stop()
                     }
@@ -142,24 +184,43 @@ class TunnixVpnService : VpnService() {
                     // 3. Register native core crash / shutdown listener
                     XrayCoreController.onUnexpectedShutdown = {
                         serviceScope.launch(Dispatchers.Main) {
-                            if (tunDescriptor != null || VpnTunnelManager.vpnState.value is VpnState.Connected) {
+                            if (isTunnelActive && !lostNetworkWhileConnected &&
+                                (tunDescriptor != null || VpnTunnelManager.vpnState.value is VpnState.Connected)
+                            ) {
                                 handleError("هسته پروکسی به صورت غیرمنتظره متوقف شد / Proxy core terminated unexpectedly")
                             }
                         }
                     }
 
-                    // 4. Establish virtual TUN interface
-                    tunDescriptor = TunInterfaceBuilder.establishTun(
-                        this@TunnixVpnService,
-                        server,
-                        perAppBypassEnabled,
-                        bypassedPackages
-                    )
-                    if (tunDescriptor == null) {
+                    // 4. Establish virtual TUN interface on IO dispatcher so Connect UI animation stays smooth
+                    val newTun = withContext(Dispatchers.IO) {
+                        TunInterfaceBuilder.establishTun(
+                            this@TunnixVpnService,
+                            server,
+                            perAppBypassEnabled,
+                            bypassedPackages
+                        )
+                    }
+                    if (newTun == null) {
                         handleError("سیستم‌عامل اجازه ایجاد اینترفیس VPN را نداد / System denied TUN establishment")
                         return@withLock
                     }
-                    val tunFd = tunDescriptor!!.fd
+                    tunDescriptor = newTun
+                    if (previousTun != null && previousTun != newTun) {
+                        runCatching { previousTun.close() }
+                    }
+                    // Bind underlying network before starting core so sockets route over active physical network
+                    runCatching {
+                        val activeNet = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                            connectivityManager?.activeNetwork
+                        } else null
+                        if (activeNet != null) {
+                            setUnderlyingNetworks(arrayOf(activeNet))
+                        }
+                    }
+                    val coreTunFd = runCatching {
+                        ParcelFileDescriptor.dup(newTun.fileDescriptor).detachFd()
+                    }.getOrElse { newTun.fd }
 
                     // 5. Initialize Xray environment & generate JSON config on IO dispatcher
                     val configJson = withContext(Dispatchers.IO) {
@@ -168,16 +229,17 @@ class TunnixVpnService : VpnService() {
                         XrayConfigGenerator.generate(server, customDownloadSettings = dlConfig)
                     }
 
-                    // 6. Start native Xray-core loop bound directly to TUN fd
-                    val startResult = XrayCoreController.start(configJson, tunFd)
+                    // 6. Start native Xray-core loop bound to duplicated TUN fd
+                    val startResult = XrayCoreController.start(configJson, coreTunFd)
                     if (startResult.isFailure) {
                         val err = startResult.exceptionOrNull()?.message ?: "خطا در استارت هسته پروکسی"
                         handleError(err)
                         return@withLock
                     }
 
-                    // 7. Register network listener to monitor connection changes
+                    // 7. Register network listener & liveness monitor
                     registerNetworkCallback()
+                    startLivenessMonitor(server)
 
                     // 8. Update connected state
                     VpnTunnelManager.updateState(VpnState.Connected(server.displayName))
@@ -189,11 +251,14 @@ class TunnixVpnService : VpnService() {
                     val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
                     notificationManager.notify(VpnNotificationHelper.NOTIFICATION_ID, connectedNotification)
 
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     handleError(e.message ?: "خطای پیش‌بینی نشده در برقراری تونل / Unexpected tunnel failure", e)
                 } finally {
                     // If coroutine was cancelled before completing successfully, clean up opened resources
-                    if (!isActive) {
+                    // unless Kill Switch is active and holding the TUN interface closed-fail
+                    if (!isActive && !VpnTunnelManager.killSwitchEnabled) {
                         withContext(NonCancellable) {
                             closeTunSilently()
                             withContext(Dispatchers.IO) {
@@ -207,7 +272,10 @@ class TunnixVpnService : VpnService() {
     }
 
     private fun stopTunnel(targetError: VpnState.Error? = null, forStartId: Int? = null) {
+        isTunnelActive = false
         transitionJob?.cancel()
+        livenessJob?.cancel()
+        livenessJob = null
         unregisterNetworkCallback()
         XrayCoreController.onUnexpectedShutdown = null
 
@@ -216,29 +284,42 @@ class TunnixVpnService : VpnService() {
         transitionJob = serviceScope.launch {
             withContext(NonCancellable) {
                 serviceMutex.withLock {
+                    val keepTunForKillSwitch = shouldKeepTunForKillSwitch(
+                        targetError,
+                        VpnTunnelManager.killSwitchEnabled
+                    )
                     try {
-                        closeTunSilently()
+                        if (!keepTunForKillSwitch) {
+                            closeTunSilently()
+                            activeServer = null
+                        }
                         withContext(Dispatchers.IO) {
                             XrayCoreController.stop()
                         }
                     } finally {
-                        // DO NOT overwrite error state with Disconnected!
-                        if (targetError != null) {
-                            VpnTunnelManager.updateState(targetError)
-                        } else {
-                            VpnTunnelManager.updateState(VpnState.Disconnected)
-                        }
+                        if (shouldFinalizeStop(stopId, lastStartId)) {
+                            if (targetError != null) {
+                                VpnTunnelManager.updateState(targetError)
+                            } else {
+                                VpnTunnelManager.updateState(VpnState.Disconnected)
+                            }
 
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                            stopForeground(STOP_FOREGROUND_REMOVE)
-                        } else {
-                            @Suppress("DEPRECATION")
-                            stopForeground(true)
-                        }
-
-                        // Only stop service if no new startCommand has superseded this startId
-                        if (stopId == lastStartId) {
-                            stopSelf(stopId)
+                            if (keepTunForKillSwitch) {
+                                val errState = targetError ?: VpnState.Disconnected
+                                val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? android.app.NotificationManager
+                                nm?.notify(
+                                    VpnNotificationHelper.NOTIFICATION_ID,
+                                    VpnNotificationHelper.createNotification(this@TunnixVpnService, activeServer, errState)
+                                )
+                            } else {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                                    stopForeground(STOP_FOREGROUND_REMOVE)
+                                } else {
+                                    @Suppress("DEPRECATION")
+                                    stopForeground(true)
+                                }
+                                stopSelf(stopId)
+                            }
                         }
                     }
                 }
@@ -254,7 +335,9 @@ class TunnixVpnService : VpnService() {
     }
 
     private fun handleError(message: String, cause: Throwable? = null) {
-        val wasConnected = tunDescriptor != null || VpnTunnelManager.vpnState.value is VpnState.Connected
+        val state = VpnTunnelManager.vpnState.value
+        val wasConnected = isTunnelActive || tunDescriptor != null ||
+            state is VpnState.Connected || state is VpnState.Connecting || state is VpnState.Reconnecting
         val ipOrDomainRegex = "(?:\\d{1,3}(?:\\.\\d{1,3}){3}|(?:[a-zA-Z0-9-]+\\.)+[a-zA-Z]{2,})(?::\\d+)?"
         val sanitized = message.replace(Regex(ipOrDomainRegex), "[server]")
         val errState = VpnState.Error(sanitized, cause)
@@ -264,32 +347,98 @@ class TunnixVpnService : VpnService() {
         stopTunnel(targetError = errState)
     }
 
+    private fun getNetworkHandleCompat(network: Network): Long {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) network.networkHandle else network.hashCode().toLong()
+    }
+
+    private fun buildLinkSignature(lp: LinkProperties): String {
+        val addrs = lp.linkAddresses.map { it.toString() }.sorted().joinToString(",")
+        val dns = lp.dnsServers.map { it.hostAddress.orEmpty() }.sorted().joinToString(",")
+        val routes = lp.routes.map { it.toString() }.sorted().joinToString(",")
+        return "${lp.interfaceName.orEmpty()}|$addrs|$dns|$routes"
+    }
+
     private fun registerNetworkCallback() {
         unregisterNetworkCallback()
+        lostNetworkWhileConnected = false
+        activeNetworkHandle = null
+        lastValidated = null
+        lastLinkSignature = null
 
         networkCallback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
-                try {
-                    setUnderlyingNetworks(arrayOf(network))
-                } catch (_: Exception) {}
-                val current = activeServer
-                if (current != null && VpnTunnelManager.vpnState.value is VpnState.Reconnecting) {
-                    VpnTunnelManager.updateState(VpnState.Connected(current.displayName))
+                serviceScope.launch(Dispatchers.Main) {
+                    if (!isTunnelActive) return@launch
+                    runCatching { setUnderlyingNetworks(arrayOf(network)) }
+                    val handle = getNetworkHandleCompat(network)
+                    val prevHandle = activeNetworkHandle
+                    activeNetworkHandle = handle
+                    lastValidated = null
+                    lastLinkSignature = null
+                    val needsCoreRestart = lostNetworkWhileConnected || (prevHandle != null && prevHandle != handle)
+                    lostNetworkWhileConnected = false
+
+                    val current = activeServer
+                    if (current != null && needsCoreRestart && tunDescriptor != null) {
+                        scheduleCoreRestartOnNetworkChange(current)
+                    } else if (current != null && VpnTunnelManager.vpnState.value is VpnState.Reconnecting) {
+                        VpnTunnelManager.updateState(VpnState.Connected(current.displayName))
+                    }
                 }
             }
 
             override fun onLost(network: Network) {
-                try {
-                    setUnderlyingNetworks(null)
-                } catch (_: Exception) {}
-                VpnTunnelManager.updateState(VpnState.Reconnecting)
+                serviceScope.launch(Dispatchers.Main) {
+                    if (!isTunnelActive) return@launch
+                    val handle = getNetworkHandleCompat(network)
+                    val currentHandle = activeNetworkHandle
+                    if (currentHandle != null && handle != currentHandle) {
+                        return@launch // Ignore loss of an old/replaced network
+                    }
+                    lostNetworkWhileConnected = true
+                    lastValidated = false
+                    runCatching { setUnderlyingNetworks(null) }
+                    VpnTunnelManager.updateState(VpnState.Reconnecting)
+                }
             }
 
             override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
-                if (networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
-                    try {
-                        setUnderlyingNetworks(arrayOf(network))
-                    } catch (_: Exception) {}
+                serviceScope.launch(Dispatchers.Main) {
+                    if (!isTunnelActive) return@launch
+                    val handle = getNetworkHandleCompat(network)
+                    val currentHandle = activeNetworkHandle
+                    if (currentHandle != null && handle != currentHandle) return@launch
+
+                    val validated = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                    val prevValidated = lastValidated
+                    lastValidated = validated
+                    val current = activeServer ?: return@launch
+
+                    if (prevValidated == true && !validated) {
+                        VpnTunnelManager.updateState(VpnState.Reconnecting)
+                    } else if (validated) {
+                        runCatching { setUnderlyingNetworks(arrayOf(network)) }
+                        if (prevValidated == false && tunDescriptor != null) {
+                            scheduleCoreRestartOnNetworkChange(current)
+                        }
+                    }
+                }
+            }
+
+            override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
+                serviceScope.launch(Dispatchers.Main) {
+                    if (!isTunnelActive) return@launch
+                    val handle = getNetworkHandleCompat(network)
+                    val currentHandle = activeNetworkHandle
+                    if (currentHandle != null && handle != currentHandle) return@launch
+
+                    val sig = buildLinkSignature(linkProperties)
+                    val prevSig = lastLinkSignature
+                    lastLinkSignature = sig
+                    val current = activeServer ?: return@launch
+                    if (prevSig != null && prevSig != sig && tunDescriptor != null) {
+                        scheduleCoreRestartOnNetworkChange(current)
+                    }
                 }
             }
         }
@@ -308,7 +457,61 @@ class TunnixVpnService : VpnService() {
         } catch (_: Exception) {}
     }
 
+    private fun scheduleCoreRestartOnNetworkChange(server: ServerConfig) {
+        if (!isTunnelActive) return
+        networkRestartJob?.cancel()
+        val attempt = networkRestartAttempt.coerceAtMost(4)
+        networkRestartAttempt = (networkRestartAttempt + 1).coerceAtMost(6)
+        val backoffMs = minOf(350L * (1 shl attempt), 5000L)
+
+        networkRestartJob = serviceScope.launch {
+            delay(backoffMs)
+            serviceMutex.withLock {
+                if (!isTunnelActive || activeServer?.id != server.id) return@withLock
+                val pfd = tunDescriptor ?: return@withLock
+                VpnTunnelManager.updateState(VpnState.Reconnecting)
+                withContext(Dispatchers.IO) {
+                    XrayCoreController.stop()
+                }
+                val dupFd = runCatching {
+                    ParcelFileDescriptor.dup(pfd.fileDescriptor).detachFd()
+                }.getOrElse { pfd.fd }
+                val configJson = withContext(Dispatchers.IO) {
+                    XrayCoreController.initEnvironment(filesDir)
+                    val dlConfig = CentralConfigRepository.getConfig()
+                    XrayConfigGenerator.generate(server, customDownloadSettings = dlConfig)
+                }
+                val restartRes = XrayCoreController.start(configJson, dupFd)
+                if (restartRes.isSuccess) {
+                    networkRestartAttempt = 0
+                    VpnTunnelManager.updateState(VpnState.Connected(server.displayName))
+                } else {
+                    val err = restartRes.exceptionOrNull()?.message ?: "خطا در اتصال مجدد هسته"
+                    handleError(err)
+                }
+            }
+        }
+    }
+
+    private fun startLivenessMonitor(server: ServerConfig) {
+        livenessJob?.cancel()
+        livenessJob = serviceScope.launch {
+            delay(15_000L)
+            while (isActive && isTunnelActive && activeServer?.id == server.id) {
+                if (VpnTunnelManager.vpnState.value is VpnState.Connected && !lostNetworkWhileConnected) {
+                    val alive = XrayCoreController.probeLocalSocksAlive()
+                    if (!alive && isTunnelActive && activeServer?.id == server.id) {
+                        scheduleCoreRestartOnNetworkChange(server)
+                    }
+                }
+                delay(30_000L)
+            }
+        }
+    }
+
     private fun unregisterNetworkCallback() {
+        networkRestartJob?.cancel()
+        networkRestartJob = null
         try {
             networkCallback?.let { connectivityManager?.unregisterNetworkCallback(it) }
         } catch (_: Exception) {}
@@ -317,6 +520,8 @@ class TunnixVpnService : VpnService() {
 
     override fun onDestroy() {
         super.onDestroy()
+        VpnTunnelManager.stopServiceCallback = null
+        isTunnelActive = false
         val wasConnected = tunDescriptor != null || VpnTunnelManager.vpnState.value is VpnState.Connected
         val isExplicitStop = VpnTunnelManager.vpnState.value is VpnState.Disconnected
         if (wasConnected && !isExplicitStop) {
@@ -326,6 +531,8 @@ class TunnixVpnService : VpnService() {
             )
         }
         transitionJob?.cancel()
+        livenessJob?.cancel()
+        livenessJob = null
         unregisterNetworkCallback()
         XrayCoreController.onUnexpectedShutdown = null
         closeTunSilently()
@@ -333,5 +540,18 @@ class TunnixVpnService : VpnService() {
             XrayCoreController.stopSync()
         } catch (_: Exception) {}
         serviceScope.cancel()
+    }
+
+    companion object {
+        internal fun shouldFinalizeStop(stopId: Int, currentLastStartId: Int): Boolean {
+            return stopId == currentLastStartId
+        }
+
+        internal fun shouldKeepTunForKillSwitch(
+            targetError: VpnState.Error?,
+            killSwitchEnabled: Boolean
+        ): Boolean {
+            return targetError != null && killSwitchEnabled
+        }
     }
 }

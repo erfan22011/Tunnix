@@ -7,6 +7,10 @@ import com.google.gson.JsonObject
 import com.tunnix.core.models.DownloadSettingsConfig
 import com.tunnix.core.models.NetworkType
 import com.tunnix.core.models.ProtocolType
+import com.tunnix.core.models.RemoteBypassDomainsHolder
+import com.tunnix.core.models.RemoteRoutingHolder
+import com.tunnix.core.models.RemoteRoutingSanitizer
+import com.tunnix.core.models.RemoteSniffingHolder
 import com.tunnix.core.models.SecureVault
 import com.tunnix.core.models.ServerConfig
 
@@ -55,24 +59,24 @@ object XrayConfigGenerator {
         }
         root.add("outbounds", outbounds)
 
-        // 4. Dual-Stack DNS configuration (IPv4 + IPv6)
+        // 4. DNS configuration (IPv4 DNS resolvers resolve both A and AAAA over tunnel without IPv6-DNS stalls)
         val dns = JsonObject().apply {
             addProperty("queryStrategy", "UseIP")
             val serversArray = JsonArray().apply {
                 add("1.1.1.1")
                 add("8.8.8.8")
-                add("2606:4700:4700::1111")
-                add("2001:4860:4860::8888")
             }
             add("servers", serversArray)
         }
         root.add("dns", dns)
 
-        // 5. Routing rules
+        // 5. Routing rules (with optional 3x-ui style remote rules from Tunnix Central Panel)
+        val remoteRouting = RemoteRoutingHolder.get()
         val routing = JsonObject().apply {
-            // "AsIs" prevents blocking on blocked port 53 upstream DNS queries in restrictive networks
-            // and allows Go's native Dual-Stack Happy Eyeballs (IPv6 + IPv4 fallback) on subdomains
-            addProperty("domainStrategy", "AsIs")
+            val strategy = remoteRouting?.domainStrategy?.takeIf {
+                it == "AsIs" || it == "IPIfNonMatch" || it == "IPOnDemand"
+            } ?: "AsIs"
+            addProperty("domainStrategy", strategy)
             val rulesArray = JsonArray().apply {
                 // Private IPs (IPv4 + IPv6) -> Direct
                 val privateRule = JsonObject().apply {
@@ -90,6 +94,42 @@ object XrayConfigGenerator {
                     add("ip", ipArray)
                 }
                 add(privateRule)
+
+                // Remote 3x-ui rules synced from Central Panel (strictly sanitized against global direct bypass)
+                remoteRouting?.rules?.filter { RemoteRoutingSanitizer.isRuleAllowed(it) }?.forEach { r ->
+                    val tag = if (r.outboundTag in listOf("direct", "block", "proxy", "warp")) {
+                        if (r.outboundTag == "warp") "proxy" else r.outboundTag
+                    } else {
+                        "proxy"
+                    }
+                    val ruleObj = JsonObject().apply {
+                        addProperty("type", "field")
+                        addProperty("outboundTag", tag)
+                        r.domain?.takeIf { it.isNotEmpty() }?.let { list ->
+                            add("domain", JsonArray().apply { list.forEach { add(it) } })
+                        }
+                        r.ip?.takeIf { it.isNotEmpty() }?.let { list ->
+                            add("ip", JsonArray().apply { list.forEach { add(it) } })
+                        }
+                        r.port?.takeIf { it.isNotBlank() }?.let { addProperty("port", it) }
+                        r.network?.takeIf { it.isNotBlank() }?.let { addProperty("network", it) }
+                        r.protocol?.takeIf { it.isNotEmpty() }?.let { list ->
+                            add("protocol", JsonArray().apply { list.forEach { add(it) } })
+                        }
+                    }
+                    add(ruleObj)
+                }
+
+                // Remote bypass_domains synced from group feature_settings -> Direct
+                val bypassDomains = RemoteRoutingSanitizer.sanitizeBypassDomains(RemoteBypassDomainsHolder.domains)
+                if (bypassDomains.isNotEmpty()) {
+                    val bypassRule = JsonObject().apply {
+                        addProperty("type", "field")
+                        addProperty("outboundTag", "direct")
+                        add("domain", JsonArray().apply { bypassDomains.forEach { add(it) } })
+                    }
+                    add(bypassRule)
+                }
 
                 // All other TCP/UDP traffic -> Proxy
                 val proxyRule = JsonObject().apply {
@@ -133,7 +173,7 @@ object XrayConfigGenerator {
             add("settings", settings)
 
             val sniffing = JsonObject().apply {
-                addProperty("enabled", true)
+                addProperty("enabled", RemoteSniffingHolder.enabled)
                 val destOverride = JsonArray().apply {
                     add("http")
                     add("tls")
@@ -159,7 +199,7 @@ object XrayConfigGenerator {
             add("settings", settings)
 
             val sniffing = JsonObject().apply {
-                addProperty("enabled", true)
+                addProperty("enabled", RemoteSniffingHolder.enabled)
                 val destOverride = JsonArray().apply {
                     add("http")
                     add("tls")
@@ -261,7 +301,10 @@ object XrayConfigGenerator {
                     addProperty("port", server.port)
                     addProperty("method", server.encryption.ifBlank { "chacha20-ietf-poly1305" })
                     addProperty("password", server.uuid)
-                    addProperty("uot", true)
+                    val uotEnabled = server.queryParams["uot"]?.trim()?.lowercase() in setOf("true", "1", "yes")
+                    if (uotEnabled) {
+                        addProperty("uot", true)
+                    }
                 }
                 serversArray.add(serverNode)
                 settings.add("servers", serversArray)
@@ -466,6 +509,11 @@ object XrayConfigGenerator {
             streamSettings.add("httpSettings", httpObj)
         }
 
+        val sockoptObj = JsonObject().apply {
+            addProperty("tcpKeepAliveInterval", 30)
+        }
+        streamSettings.add("sockopt", sockoptObj)
+
         outbound.add("streamSettings", streamSettings)
         return outbound
     }
@@ -474,7 +522,9 @@ object XrayConfigGenerator {
         return JsonObject().apply {
             addProperty("tag", "direct")
             addProperty("protocol", "freedom")
-            add("settings", JsonObject())
+            add("settings", JsonObject().apply {
+                addProperty("domainStrategy", "UseIPv4")
+            })
         }
     }
 

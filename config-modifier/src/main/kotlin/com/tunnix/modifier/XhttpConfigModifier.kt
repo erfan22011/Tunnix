@@ -117,7 +117,12 @@ object XhttpConfigModifier {
             val encodedRemark = URLEncoder.encode(server.name, StandardCharsets.UTF_8.name())
                 .replace("+", "%20")
 
-            val modifiedUri = "vless://${server.uuid}@${server.address}:${server.port}?$queryString#$encodedRemark"
+            val hostForUri = if (server.address.contains(":") && !server.address.startsWith("[")) {
+                "[${server.address}]"
+            } else {
+                server.address
+            }
+            val modifiedUri = "vless://${server.uuid}@$hostForUri:${server.port}?$queryString#$encodedRemark"
 
             server.copy(
                 network = NetworkType.XHTTP,
@@ -146,10 +151,28 @@ object XhttpConfigModifier {
             if (isEligible(server, customDownloadSettings)) {
                 modify(server, customDownloadSettings)
             } else if (server.isXhttpModified && !isEligible(server, customDownloadSettings)) {
-                // If it was previously modified, clear asymmetric downloadSettings & mark isXhttpModified = false
+                // If it was previously modified, clear asymmetric downloadSettings, xPaddingBytes & stale extra/rawUri
+                val cleanedExtraJson = if (server.extraJson.isNotBlank()) {
+                    try {
+                        val obj = JsonParser.parseString(server.extraJson).asJsonObject
+                        obj.remove("downloadSettings")
+                        obj.remove("xPaddingBytes")
+                        if (obj.size() == 0) "" else gson.toJson(obj)
+                    } catch (_: Exception) {
+                        ""
+                    }
+                } else ""
+                val cleanedParams = LinkedHashMap(server.queryParams).apply {
+                    if (cleanedExtraJson.isBlank()) remove("extra") else put("extra", cleanedExtraJson)
+                    remove("mode")
+                }
                 server.copy(
                     isXhttpModified = false,
                     downloadSettings = null,
+                    xPaddingBytes = "",
+                    extraJson = cleanedExtraJson,
+                    queryParams = cleanedParams,
+                    rawUri = "",
                     mode = "auto"
                 )
             } else {

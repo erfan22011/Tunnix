@@ -1,7 +1,14 @@
 package com.tunnix.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -24,12 +31,15 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -44,7 +54,9 @@ import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.VpnKey
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -58,7 +70,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -69,13 +86,22 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.core.content.ContextCompat
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
+import com.google.zxing.BinaryBitmap
+import com.google.zxing.MultiFormatReader
+import com.google.zxing.RGBLuminanceSource
+import com.google.zxing.common.HybridBinarizer
 import com.tunnix.core.models.AppLanguage
 import com.tunnix.core.models.SubscriptionDomainRules
 import com.tunnix.core.models.ThemeMode
@@ -83,6 +109,7 @@ import com.tunnix.ui.components.TunnixLogo
 import com.tunnix.ui.theme.EmeraldGreen
 import com.tunnix.ui.theme.TunnixStyle
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RedeemScreen(
     currentLanguage: AppLanguage,
@@ -93,16 +120,112 @@ fun RedeemScreen(
     isLoading: Boolean = false,
     errorMessage: String? = null
 ) {
-    var inputText by remember { mutableStateOf("") }
+    var inputText by rememberSaveable { mutableStateOf("") }
     var localError by remember { mutableStateOf<String?>(null) }
     var isInputFocused by remember { mutableStateOf(false) }
+    val coroutineScope = rememberCoroutineScope()
 
     val clipboardManager = LocalClipboardManager.current
+    val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val scrollState = rememberScrollState()
 
     val isFa = currentLanguage == AppLanguage.PERSIAN
+
+    val qrScanLauncher = rememberLauncherForActivityResult(ScanContract()) { result ->
+        val contents = result.contents?.trim()
+        if (!contents.isNullOrBlank()) {
+            inputText = contents
+            localError = null
+            validateAndSubmit(contents, isFa, { localError = it }, onSubmitSubscription)
+        }
+    }
+
+    val startQrScan = {
+        val opts = ScanOptions().apply {
+            setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+            setPrompt(if (isFa) "کد QR را در کادر قرار دهید" else "Align QR code inside the frame")
+            setBeepEnabled(false)
+            setOrientationLocked(true)
+        }
+        qrScanLauncher.launch(opts)
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            startQrScan()
+        } else {
+            localError = if (isFa) {
+                "دسترسی دوربین داده نشد؛ می‌توانید از گالری استفاده کنید"
+            } else {
+                "Camera permission denied; you can import QR from Gallery"
+            }
+        }
+    }
+
+    val launchCameraQr = {
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.CAMERA
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            startQrScan()
+        } else {
+            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+        }
+    }
+
+    val galleryQrLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            coroutineScope.launch {
+                val decoded = decodeQrFromUri(context, uri)
+                if (!decoded.isNullOrBlank()) {
+                    inputText = decoded.trim()
+                    localError = null
+                    validateAndSubmit(decoded.trim(), isFa, { localError = it }, onSubmitSubscription)
+                } else {
+                    localError = if (isFa) "کد QR معتبری در تصویر پیدا نشد" else "No valid QR code found in image"
+                }
+            }
+        }
+    }
     val isDark = TunnixStyle.glass.isDark
+    val imeVisible = WindowInsets.isImeVisible
+    val compactMode = imeVisible || isInputFocused
+
+    val logoBoxSize by animateDpAsState(
+        targetValue = if (compactMode) 92.dp else 136.dp,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "logo_box_size"
+    )
+    val logoSize by animateDpAsState(
+        targetValue = if (compactMode) 68.dp else 98.dp,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "logo_size"
+    )
+    val topSpacerHeight by animateDpAsState(
+        targetValue = if (compactMode) 12.dp else 44.dp,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "top_spacer"
+    )
+    val midSpacerHeight by animateDpAsState(
+        targetValue = if (compactMode) 18.dp else 34.dp,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "mid_spacer"
+    )
 
     // Ambient Breathing Animation for Logo Glow
     val infiniteTransition = rememberInfiniteTransition(label = "redeem_ambient")
@@ -200,10 +323,16 @@ fun RedeemScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .animateContentSize(
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                )
                 .verticalScroll(scrollState)
                 .padding(horizontal = 24.dp, vertical = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween
+            verticalArrangement = Arrangement.Top
         ) {
             // Top Bar: Theme Switcher & Language Switcher Pill
             Row(
@@ -269,7 +398,7 @@ fun RedeemScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(28.dp))
+            Spacer(modifier = Modifier.height(topSpacerHeight))
 
             // Center Content: Logo, Title, Slogan, and Soft Input Card
             Column(
@@ -279,11 +408,11 @@ fun RedeemScreen(
                 // Hexagonal Logo with Soft Multi-layer Breathing Glow
                 Box(
                     contentAlignment = Alignment.Center,
-                    modifier = Modifier.size(136.dp)
+                    modifier = Modifier.size(logoBoxSize)
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(130.dp)
+                            .size(logoBoxSize)
                             .scale(pulseScale)
                             .clip(CircleShape)
                             .background(
@@ -296,7 +425,7 @@ fun RedeemScreen(
                                 )
                             )
                     )
-                    TunnixLogo(size = 98.dp)
+                    TunnixLogo(size = logoSize)
                 }
 
                 Spacer(modifier = Modifier.height(18.dp))
@@ -321,7 +450,7 @@ fun RedeemScreen(
                     textAlign = TextAlign.Center
                 )
 
-                Spacer(modifier = Modifier.height(34.dp))
+                Spacer(modifier = Modifier.height(midSpacerHeight))
 
                 // Ultra-soft Glassmorphic Input Container
                 Box(
@@ -359,7 +488,9 @@ fun RedeemScreen(
                             Text(
                                 text = if (isFa) "کد یا لینک سابسکریپشن خود را وارد کنید" else "Enter redeem code or sub link",
                                 color = TunnixStyle.glass.textMuted,
-                                fontSize = 14.sp
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         },
                         leadingIcon = {
@@ -420,43 +551,67 @@ fun RedeemScreen(
                                         label = "paste_scale"
                                     )
 
-                                    Box(
-                                        modifier = Modifier
-                                            .graphicsLayer {
-                                                scaleX = pasteScale
-                                                scaleY = pasteScale
-                                            }
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .background(EmeraldGreen.copy(alpha = 0.16f))
-                                            .border(1.dp, EmeraldGreen.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
-                                            .clickable(
-                                                interactionSource = pasteInteractionSource,
-                                                indication = null
-                                            ) {
-                                                try {
-                                                    clipboardManager.getText()?.text?.let { clipText ->
-                                                        inputText = clipText.trim()
-                                                        localError = null
-                                                    }
-                                                } catch (_: Throwable) {}
-                                            }
-                                            .padding(horizontal = 12.dp, vertical = 7.dp),
-                                        contentAlignment = Alignment.Center
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .background(EmeraldGreen.copy(alpha = 0.14f))
+                                                .border(1.dp, EmeraldGreen.copy(alpha = 0.30f), RoundedCornerShape(14.dp))
+                                                .clickable {
+                                                    launchCameraQr()
+                                                }
+                                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
                                             Icon(
-                                                imageVector = Icons.Rounded.ContentPaste,
-                                                contentDescription = "Paste",
+                                                imageVector = Icons.Rounded.QrCodeScanner,
+                                                contentDescription = if (isFa) "اسکن QR" else "Scan QR",
                                                 tint = EmeraldGreen,
-                                                modifier = Modifier.size(16.dp)
+                                                modifier = Modifier.size(18.dp)
                                             )
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text(
-                                                text = if (isFa) "جای‌گذاری" else "Paste",
-                                                color = EmeraldGreen,
-                                                fontSize = 13.sp,
-                                                fontWeight = FontWeight.Bold
-                                            )
+                                        }
+
+                                        Box(
+                                            modifier = Modifier
+                                                .graphicsLayer {
+                                                    scaleX = pasteScale
+                                                    scaleY = pasteScale
+                                                }
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .background(EmeraldGreen.copy(alpha = 0.16f))
+                                                .border(1.dp, EmeraldGreen.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                                                .clickable(
+                                                    interactionSource = pasteInteractionSource,
+                                                    indication = null
+                                                ) {
+                                                    try {
+                                                        clipboardManager.getText()?.text?.let { clipText ->
+                                                            inputText = clipText.trim()
+                                                            localError = null
+                                                        }
+                                                    } catch (_: Throwable) {}
+                                                }
+                                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.ContentPaste,
+                                                    contentDescription = "Paste",
+                                                    tint = EmeraldGreen,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text(
+                                                    text = if (isFa) "جای‌گذاری" else "Paste",
+                                                    color = EmeraldGreen,
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -488,7 +643,11 @@ fun RedeemScreen(
 
                 // Soft Pill Error Display
                 val activeError = (localError ?: errorMessage)?.let { rawErr ->
-                    var sanitized = rawErr.replace(Regex("https?://[^\\s)\\]]+"), "")
+                    var localized = if (rawErr.contains(" / ")) {
+                        val parts = rawErr.split(" / ", limit = 2)
+                        if (isFa) parts[0] else parts.getOrElse(1) { parts[0] }
+                    } else rawErr
+                    val sanitized = localized.replace(Regex("https?://[^\\s)\\]]+"), "")
                         .replace(Regex("\\b\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}(?::\\d+)?\\b"), "")
                         .replace(": null", "")
                         .replace("null", "")
@@ -539,7 +698,35 @@ fun RedeemScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(26.dp))
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // QR Gallery Import Pill
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(TunnixStyle.glass.glassBorder.copy(alpha = 0.12f))
+                        .border(1.dp, TunnixStyle.glass.glassBorder.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
+                        .clickable { galleryQrLauncher.launch("image/*") }
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Image,
+                        contentDescription = null,
+                        tint = EmeraldGreen,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (isFa) "وارد کردن تصویر QR از گالری" else "Import QR Image from Gallery",
+                        color = TunnixStyle.glass.textPrimary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(18.dp))
 
                 // Soft Liquid Submit Button with Spring Touch Feedback
                 Button(
@@ -607,15 +794,49 @@ fun RedeemScreen(
     }
 }
 
+private suspend fun decodeQrFromUri(context: android.content.Context, uri: Uri): String? = withContext(Dispatchers.IO) {
+    return@withContext try {
+        val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it, null, boundsOpts)
+        }
+        var sampleSize = 1
+        val maxDim = maxOf(boundsOpts.outWidth, boundsOpts.outHeight)
+        while (maxDim / sampleSize > 1200) {
+            sampleSize *= 2
+        }
+        val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+        val stream = context.contentResolver.openInputStream(uri) ?: return@withContext null
+        val bitmap = stream.use { BitmapFactory.decodeStream(it, null, opts) } ?: return@withContext null
+        try {
+            val width = bitmap.width
+            val height = bitmap.height
+            val pixels = IntArray(width * height)
+            bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+            val source = RGBLuminanceSource(width, height, pixels)
+            val binaryBitmap = BinaryBitmap(HybridBinarizer(source))
+            MultiFormatReader().decode(binaryBitmap).text
+        } finally {
+            bitmap.recycle()
+        }
+    } catch (_: Throwable) {
+        null
+    }
+}
+
 private fun validateAndSubmit(
     input: String,
     isFa: Boolean,
     onError: (String) -> Unit,
     onSubmit: (String) -> Unit
 ) {
+    if (SubscriptionDomainRules.isDirectConfigUri(input)) {
+        onSubmit(input.trim())
+        return
+    }
     val validationResult = SubscriptionDomainRules.normalizeAndValidate(input)
     if (validationResult.isSuccess) {
-        onSubmit(validationResult.getOrThrow())
+        onSubmit(input.trim())
     } else {
         val err = if (isFa) "کد یا لینک وارد شده نامعتبر است" else "Invalid code or URL"
         onError(err)

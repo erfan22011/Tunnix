@@ -57,17 +57,9 @@ object TunInterfaceBuilder {
         }
         VpnTunnelManager.setIpv6Supported(ipv6Success)
 
-        // 5. Secure Dual-Stack DNS (IPv4 + IPv6 when supported)
+        // 5. Secure DNS over tunnel (IPv4 DNS resolves both A & AAAA records without IPv6 DNS stalls on IPv4-only VPS)
         builder.addDnsServer(PRIMARY_DNS)
         builder.addDnsServer(SECONDARY_DNS)
-        if (ipv6Success) {
-            try {
-                builder.addDnsServer(PRIMARY_IPV6_DNS)
-                builder.addDnsServer(SECONDARY_IPV6_DNS)
-            } catch (_: Exception) {
-                // Safe fallback: IPv4 DNS handles A/AAAA queries over tunnel
-            }
-        }
 
         // 6. Anti-Loopback: Exclude our own app from being captured by the TUN
         try {

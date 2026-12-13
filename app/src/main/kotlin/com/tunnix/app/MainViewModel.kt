@@ -11,6 +11,8 @@ import android.net.VpnService
 import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.tunnix.app.panel.PanelAnnouncement
+import com.tunnix.app.panel.TunnixPanelClient
 import com.tunnix.app.updater.AppUpdater
 import com.tunnix.core.models.AppLanguage
 import com.tunnix.core.models.AppUpdateInfo
@@ -23,13 +25,16 @@ import com.tunnix.core.models.VpnState
 import com.tunnix.modifier.CentralConfigRepository
 import com.tunnix.modifier.XhttpConfigModifier
 import com.tunnix.parser.SubscriptionFetcher
+import com.tunnix.parser.SubscriptionParserException
 import com.tunnix.settings.AppSettingsDataStore
 import com.tunnix.traffic.TrafficMonitorRepository
 import com.tunnix.vpn.VpnTunnelManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 data class UiState(
@@ -47,21 +52,35 @@ data class UiState(
     val isInitialized: Boolean = false,
     val perAppBypassEnabled: Boolean = false,
     val bypassedPackages: Set<String> = emptySet(),
-    val updateState: UpdateState = UpdateState.Idle
+    val killSwitchEnabled: Boolean = false,
+    val isAccessRevoked: Boolean = false,
+    val revocationMessage: String? = null,
+    val isCheckingAccess: Boolean = false,
+    val updateState: UpdateState = UpdateState.Idle,
+    val announcements: List<PanelAnnouncement> = emptyList()
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val dataStore = AppSettingsDataStore(application)
+    private val panelClient = TunnixPanelClient(application)
     private val fetcher = SubscriptionFetcher()
     private var rawServers: List<ServerConfig> = emptyList()
     private var currentSubscriptionUrl: String = ""
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var lastNetworkRefreshTime = 0L
     private var fetchJob: Job? = null
-    private var updateDownloadJob: Job? = null
+    private var heartbeatJob: Job? = null
     private var hasDoneInitialRefresh: Boolean = false
     private var hasCheckedUpdateInSession: Boolean = false
+    private val sessionDismissedAnnouncements = mutableSetOf<String>()
+    private var announcementsEnabled: Boolean = true
+    @Volatile
+    private var isAppInForeground: Boolean = true
+
+    fun setAppForeground(inForeground: Boolean) {
+        isAppInForeground = inForeground
+    }
 
     companion object {
         private const val NETWORK_REFRESH_DEBOUNCE_MS = 60_000L
@@ -73,6 +92,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val cachedHasSub = AppSettingsDataStore.getCachedHasSubscription(application)
     private val cachedPerAppEnabled = AppSettingsDataStore.getCachedPerAppBypassEnabled(application)
     private val cachedBypassedPackages = AppSettingsDataStore.getCachedBypassedPackages(application)
+    private val cachedKillSwitch = AppSettingsDataStore.getKillSwitchEnabled(application)
+    private val initialAccessState = panelClient.accessState.value
     private val _uiState = MutableStateFlow(
         UiState(
             themeMode = cachedTheme,
@@ -80,18 +101,118 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             hasSubscription = cachedHasSub,
             isInitialized = true,
             perAppBypassEnabled = cachedPerAppEnabled,
-            bypassedPackages = cachedBypassedPackages
+            bypassedPackages = cachedBypassedPackages,
+            killSwitchEnabled = cachedKillSwitch,
+            isAccessRevoked = initialAccessState.isRevoked,
+            revocationMessage = initialAccessState.message
         )
     )
     val uiState: StateFlow<UiState> = _uiState.asStateFlow()
 
     init {
         VpnTunnelManager.setPerAppBypass(cachedPerAppEnabled, cachedBypassedPackages)
+        VpnTunnelManager.killSwitchEnabled = cachedKillSwitch
         observeDataStore()
+        observePanelAccess()
         observeVpnState()
         observeTrafficStats()
         observeNetworkConnectivity()
+        syncWithPanel()
         checkForUpdates(silent = true)
+    }
+
+    private fun observePanelAccess() {
+        viewModelScope.launch {
+            panelClient.accessState.collect { access ->
+                _uiState.value = _uiState.value.copy(
+                    isAccessRevoked = access.isRevoked,
+                    revocationMessage = access.message
+                )
+                if (access.isRevoked) {
+                    VpnTunnelManager.stopVpn(getApplication())
+                }
+            }
+        }
+    }
+
+    fun recheckPanelAccess() {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isCheckingAccess = true)
+            try {
+                panelClient.syncConfig()
+            } finally {
+                _uiState.value = _uiState.value.copy(isCheckingAccess = false)
+            }
+        }
+    }
+
+    private fun syncWithPanel() {
+        viewModelScope.launch {
+            var syncRes = try {
+                panelClient.syncConfig()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                null
+            }
+            if (syncRes == null && isOnline()) {
+                kotlinx.coroutines.delay(5_000L)
+                syncRes = try {
+                    panelClient.syncConfig()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    null
+                }
+            }
+            if (syncRes != null) {
+                announcementsEnabled = syncRes.announcementsEnabled
+                if (dataStore.isTelemetryEnabled()) {
+                    panelClient.sendDebugLog(
+                        category = "config_sync",
+                        severity = "info",
+                        errorCode = null,
+                        rawMessage = "Synced config v${syncRes.configVersion} for group ${syncRes.group}"
+                    )
+                }
+                if (announcementsEnabled) {
+                    refreshAnnouncementsNow()
+                }
+                if (syncRes.forceUpdate || BuildConfig.VERSION_CODE < syncRes.minimumVersionCode) {
+                    checkForUpdates(silent = false)
+                }
+            }
+
+            // Poll live announcements every 120s only while app is in foreground
+            while (true) {
+                kotlinx.coroutines.delay(120_000L)
+                if (isAppInForeground && announcementsEnabled && isOnline()) {
+                    refreshAnnouncementsNow()
+                }
+            }
+        }
+    }
+
+    private suspend fun refreshAnnouncementsNow() {
+        try {
+            val list = panelClient.fetchAnnouncements()
+                .filter { it.id !in sessionDismissedAnnouncements }
+            if (list.isNotEmpty() && _uiState.value.announcements.isEmpty()) {
+                panelClient.markAnnouncementShown(list.first().id)
+                _uiState.value = _uiState.value.copy(announcements = list)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {}
+    }
+
+    fun dismissAnnouncement(id: String) {
+        sessionDismissedAnnouncements.add(id)
+        val remaining = _uiState.value.announcements.filterNot { it.id == id }
+        if (remaining.isNotEmpty()) {
+            panelClient.markAnnouncementShown(remaining.first().id)
+        }
+        _uiState.value = _uiState.value.copy(announcements = remaining)
     }
 
     private fun isOnline(): Boolean {
@@ -105,9 +226,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val cm = getApplication<Application>().getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
         networkCallback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
-                // Skip network refresh if VPN is already connecting or connected
+                // Skip network refresh if VPN is already connecting, reconnecting, or connected
                 val vState = _uiState.value.vpnState
-                if (vState is VpnState.Connected || vState is VpnState.Connecting) return
+                if (vState is VpnState.Connected || vState is VpnState.Connecting || vState is VpnState.Reconnecting) return
 
                 val now = System.currentTimeMillis()
                 if (now - lastNetworkRefreshTime < NETWORK_REFRESH_DEBOUNCE_MS) return
@@ -191,9 +312,42 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 when (state) {
                     is VpnState.Connected -> {
                         TrafficMonitorRepository.startMonitoring(viewModelScope, state.connectedAtMillis)
+                        heartbeatJob?.cancel()
+                        heartbeatJob = viewModelScope.launch {
+                            if (isAppInForeground) {
+                                panelClient.sendHeartbeat("connected")
+                            }
+                            while (true) {
+                                kotlinx.coroutines.delay(300_000L)
+                                if (isAppInForeground) {
+                                    panelClient.sendHeartbeat("connected")
+                                }
+                            }
+                        }
                     }
-                    is VpnState.Disconnected, is VpnState.Error -> {
+                    is VpnState.Connecting, is VpnState.Reconnecting -> {
+                        heartbeatJob?.cancel()
+                        viewModelScope.launch { panelClient.sendHeartbeat("connecting") }
+                    }
+                    is VpnState.Disconnected -> {
+                        heartbeatJob?.cancel()
                         TrafficMonitorRepository.stopMonitoring()
+                        viewModelScope.launch { panelClient.sendHeartbeat("disconnected") }
+                    }
+                    is VpnState.Error -> {
+                        heartbeatJob?.cancel()
+                        TrafficMonitorRepository.stopMonitoring()
+                        viewModelScope.launch {
+                            panelClient.sendHeartbeat("disconnected")
+                            if (dataStore.isTelemetryEnabled()) {
+                                panelClient.sendDebugLog(
+                                    category = "xray_handshake",
+                                    severity = "error",
+                                    errorCode = "ERR_VPN_STATE",
+                                    rawMessage = state.message
+                                )
+                            }
+                        }
                     }
                     else -> {}
                 }
@@ -227,7 +381,36 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.value = _uiState.value.copy(isLoading = true, errorMessage = null)
             }
 
-            val result = fetcher.fetch(urlOrToken)
+            val installId = panelClient.getOrCreateInstallationId()
+            val fpHash = panelClient.getDeviceFingerprintHash()
+            val devModel = "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".trim()
+            val osVer = android.os.Build.VERSION.RELEASE
+
+            var effectiveInput = urlOrToken
+            var result = fetcher.fetch(
+                urlOrToken,
+                installId = installId,
+                deviceFingerprint = fpHash,
+                deviceModel = devModel,
+                osVersion = osVer
+            )
+            if (result.isFailure && result.exceptionOrNull() !is SubscriptionParserException.ServerMessageException) {
+                val primaryUrl = com.tunnix.core.models.SubscriptionDomainRules.normalizeAndValidate(urlOrToken).getOrNull()
+                val fallbackUrl = com.tunnix.core.models.SubscriptionDomainRules.buildDefaultSubUrl(urlOrToken)
+                if (fallbackUrl != null && fallbackUrl != primaryUrl) {
+                    val fallbackResult = fetcher.fetch(
+                        fallbackUrl,
+                        installId = installId,
+                        deviceFingerprint = fpHash,
+                        deviceModel = devModel,
+                        osVersion = osVer
+                    )
+                    if (fallbackResult.isSuccess) {
+                        result = fallbackResult
+                        effectiveInput = fallbackUrl
+                    }
+                }
+            }
             if (result.isSuccess) {
                 val fetchedServers = result.getOrThrow().distinctBy { it.id }
                 if (fetchedServers.isNotEmpty()) {
@@ -250,7 +433,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         ?: modifiedServers.firstOrNull()
 
                     try {
-                        dataStore.saveSubscriptionUrl(urlOrToken)
+                        dataStore.saveSubscriptionUrl(effectiveInput)
                     } catch (_: SecurityException) {
                         storageError = "اطلاعات امن ذخیره نشد؛ بعد از بستن برنامه باید دوباره لینک را وارد کنید."
                     }
@@ -264,9 +447,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                     selected?.let { dataStore.saveSelectedServerId(it.id) }
                 } else {
+                    val emptyMsg = if (_uiState.value.language == AppLanguage.PERSIAN) {
+                        "سابسکریپشن خالی است یا سروری یافت نشد"
+                    } else {
+                        "Subscription is empty or contains no valid servers"
+                    }
                     _uiState.value = _uiState.value.copy(
                         isLoading = false,
-                        errorMessage = if (!hasExistingServers && !isSilent) "سابسکریپشن خالی است یا سروری یافت نشد" else null
+                        errorMessage = if (!hasExistingServers && !isSilent) emptyMsg else null
                     )
                 }
             } else {
@@ -282,8 +470,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun sanitizeErrorMessage(raw: String?): String {
-        if (raw.isNullOrBlank()) return "خطا در برقراری ارتباط با سرور. لطفاً مجدداً تلاش نمایید."
+        val isFa = _uiState.value.language == AppLanguage.PERSIAN
+        val fallback = if (isFa) {
+            "خطا در برقراری ارتباط با سرور. لطفاً مجدداً تلاش نمایید."
+        } else {
+            "Unable to connect to server. Please try again."
+        }
+        if (raw.isNullOrBlank()) return fallback
         var msg = raw
+        if (msg.contains(" / ")) {
+            val parts = msg.split(" / ", limit = 2)
+            msg = if (isFa) parts[0] else parts.getOrElse(1) { parts[0] }
+        }
         // Strip full URLs (http:// or https://...)
         msg = msg.replace(Regex("https?://[^\\s)\\]]+"), "")
         // Strip IP addresses with or without port
@@ -292,7 +490,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         msg = msg.replace(": null", "").replace("null", "").replace("()", "")
         msg = msg.trim().trim(':', '-', ' ')
         if (msg.isBlank()) {
-            return "خطا در برقراری ارتباط با سرور سابسکریپشن. لطفاً اتصال اینترنت خود را بررسی نمایید."
+            return fallback
         }
         return msg
     }
@@ -301,7 +499,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.value = _uiState.value.copy(selectedServer = server)
         viewModelScope.launch {
             dataStore.saveSelectedServerId(server.id)
-            if (_uiState.value.vpnState is VpnState.Connected) {
+            val vpnState = _uiState.value.vpnState
+            if (vpnState is VpnState.Connected || vpnState is VpnState.Connecting || vpnState is VpnState.Reconnecting) {
                 val currentConfig = _uiState.value.downloadSettings
                 val preparedServer = if (XhttpConfigModifier.isEligible(server, currentConfig)) {
                     XhttpConfigModifier.modify(server, currentConfig)
@@ -420,6 +619,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setKillSwitchEnabled(enabled: Boolean) {
+        AppSettingsDataStore.setKillSwitchEnabled(getApplication(), enabled)
+        VpnTunnelManager.killSwitchEnabled = enabled
+        _uiState.value = _uiState.value.copy(killSwitchEnabled = enabled)
+        if (!enabled && VpnTunnelManager.vpnState.value is VpnState.Error) {
+            VpnTunnelManager.stopVpn(getApplication())
+        }
+    }
+
     fun changeLanguage(language: AppLanguage) {
         viewModelScope.launch {
             dataStore.saveLanguage(language)
@@ -454,6 +662,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         fetchJob?.cancel()
         hasDoneInitialRefresh = false
         viewModelScope.launch {
+            val oldSub = runCatching { dataStore.preferencesFlow.first().subscriptionUrl }.getOrNull().orEmpty()
             dataStore.clearSubscription()
             VpnTunnelManager.stopVpn(getApplication())
             rawServers = emptyList()
@@ -463,28 +672,50 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 hasSubscription = false,
                 errorMessage = null
             )
+            if (oldSub.isNotBlank()) {
+                panelClient.releaseSubscription(oldSub)
+            }
         }
     }
 
     fun checkForUpdates(silent: Boolean = false) {
         if (_uiState.value.updateState is UpdateState.Downloading) return
-        if (silent) {
-            val lastPrompt = AppSettingsDataStore.getLastUpdatePromptTime(getApplication())
-            if (System.currentTimeMillis() - lastPrompt < UPDATE_PROMPT_INTERVAL_MS) {
-                return
-            }
-        } else {
+        if (!silent) {
             _uiState.value = _uiState.value.copy(updateState = UpdateState.Checking)
         }
         viewModelScope.launch {
+            val shouldPrompt = { info: AppUpdateInfo ->
+                if (!silent || info.isForced) {
+                    true
+                } else {
+                    val lastPrompt = AppSettingsDataStore.getLastUpdatePromptTime(getApplication())
+                    val lastVer = AppSettingsDataStore.getLastPromptedVersion(getApplication())
+                    val sameVerWithinDay = lastVer == info.versionName &&
+                        (System.currentTimeMillis() - lastPrompt < UPDATE_PROMPT_INTERVAL_MS)
+                    !sameVerWithinDay
+                }
+            }
+
+            val panelUpdate = panelClient.fetchLatestVersionFromPanel()
+            if (panelUpdate != null) {
+                hasCheckedUpdateInSession = true
+                if (shouldPrompt(panelUpdate)) {
+                    AppSettingsDataStore.setLastUpdatePromptTime(getApplication(), System.currentTimeMillis())
+                    AppSettingsDataStore.setLastPromptedVersion(getApplication(), panelUpdate.versionName)
+                    _uiState.value = _uiState.value.copy(updateState = UpdateState.Available(panelUpdate))
+                }
+                return@launch
+            }
+
             val result = AppUpdater.checkLatestRelease(getApplication())
             result.onSuccess { info ->
                 hasCheckedUpdateInSession = true
                 if (info != null) {
-                    if (silent) {
+                    if (shouldPrompt(info)) {
                         AppSettingsDataStore.setLastUpdatePromptTime(getApplication(), System.currentTimeMillis())
+                        AppSettingsDataStore.setLastPromptedVersion(getApplication(), info.versionName)
+                        _uiState.value = _uiState.value.copy(updateState = UpdateState.Available(info))
                     }
-                    _uiState.value = _uiState.value.copy(updateState = UpdateState.Available(info))
                 } else if (!silent) {
                     _uiState.value = _uiState.value.copy(updateState = UpdateState.UpToDate)
                 }
@@ -502,51 +733,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun startUpdateDownload(info: AppUpdateInfo) {
-        updateDownloadJob?.cancel()
-        _uiState.value = _uiState.value.copy(
-            updateState = UpdateState.Downloading(
-                info = info,
-                progress = 0f,
-                downloadedBytes = 0L,
-                totalBytes = info.apkSizeBytes
-            )
-        )
-        updateDownloadJob = viewModelScope.launch {
-            val result = AppUpdater.downloadApk(
-                context = getApplication(),
-                info = info
-            ) { progress, downloaded, total ->
-                _uiState.value = _uiState.value.copy(
-                    updateState = UpdateState.Downloading(
-                        info = info,
-                        progress = progress,
-                        downloadedBytes = downloaded,
-                        totalBytes = total
-                    )
-                )
-            }
-            result.onSuccess { file ->
-                _uiState.value = _uiState.value.copy(
-                    updateState = UpdateState.ReadyToInstall(info, file.absolutePath)
-                )
-            }.onFailure { err ->
-                val isFa = _uiState.value.language == AppLanguage.PERSIAN
-                val msg = if (isFa) {
-                    "دانلود بروزرسانی ناموفق بود (${err.message ?: "خطای شبکه"})."
-                } else {
-                    "Update download failed: ${err.message ?: "Network error"}"
-                }
-                _uiState.value = _uiState.value.copy(
-                    updateState = UpdateState.Error(msg, info)
-                )
-            }
-        }
-    }
-
     fun dismissUpdateDialog() {
-        updateDownloadJob?.cancel()
-        updateDownloadJob = null
         _uiState.value = _uiState.value.copy(updateState = UpdateState.Idle)
     }
 

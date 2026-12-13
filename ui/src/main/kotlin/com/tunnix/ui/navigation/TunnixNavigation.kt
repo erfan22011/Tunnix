@@ -55,11 +55,14 @@ fun TunnixNavigation(
     onToggleBypassedPackage: (String) -> Unit = {},
     onSelectAllBypassedPackages: (Set<String>) -> Unit = {},
     onClearAllBypassedPackages: () -> Unit = {},
+    killSwitchEnabled: Boolean = false,
+    onToggleKillSwitch: (Boolean) -> Unit = {},
     updateState: UpdateState = UpdateState.Idle,
     onCheckForUpdates: () -> Unit = {},
     onStartUpdateDownload: (AppUpdateInfo) -> Unit = {},
     onInstallUpdateApk: (String) -> Unit = {},
-    onDismissUpdate: () -> Unit = {}
+    onDismissUpdate: () -> Unit = {},
+    onOpenUpdatePwa: () -> Unit = {}
 ) {
     val navController = rememberNavController()
     val startDestination = if (hasSubscription) "main" else "redeem"
@@ -160,8 +163,11 @@ fun TunnixNavigation(
                     perAppBypassEnabled = perAppBypassEnabled,
                     bypassedPackagesCount = bypassedPackages.size,
                     onNavigateToPerApp = { navController.navigate("per_app") },
+                    killSwitchEnabled = killSwitchEnabled,
+                    onToggleKillSwitch = onToggleKillSwitch,
                     updateState = updateState,
                     onCheckForUpdates = onCheckForUpdates,
+                    onOpenUpdatePwa = onOpenUpdatePwa,
                     onNavigateBack = { navController.popBackStack() }
                 )
             }

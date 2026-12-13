@@ -52,17 +52,23 @@ object VpnNotificationHelper {
 
         val text = server?.displayName ?: "Freedom, One Tap Away"
 
+        val isKillSwitchHold = vpnState is VpnState.Error && VpnTunnelManager.killSwitchEnabled
+        val isOngoing = vpnState is VpnState.Connected ||
+            vpnState is VpnState.Connecting ||
+            vpnState is VpnState.Reconnecting ||
+            isKillSwitchHold
+
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_lock_lock)
             .setContentTitle(title)
             .setContentText(text)
             .setContentIntent(openAppPendingIntent)
-            .setOngoing(vpnState is VpnState.Connected || vpnState is VpnState.Connecting)
+            .setOngoing(isOngoing)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
 
-        if (vpnState is VpnState.Connected || vpnState is VpnState.Connecting) {
+        if (isOngoing) {
             builder.addAction(
                 android.R.drawable.ic_menu_close_clear_cancel,
                 "Disconnect / قطع اتصال",

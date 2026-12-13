@@ -27,6 +27,12 @@ object VpnTunnelManager {
     private var perAppBypassEnabled: Boolean = false
     private var bypassedPackages: Set<String> = emptySet()
 
+    @Volatile
+    var killSwitchEnabled: Boolean = false
+
+    @Volatile
+    internal var stopServiceCallback: (() -> Unit)? = null
+
     const val ACTION_START = "com.tunnix.vpn.ACTION_START"
     const val ACTION_STOP = "com.tunnix.vpn.ACTION_STOP"
     const val EXTRA_SERVER = "extra_server"
@@ -60,7 +66,9 @@ object VpnTunnelManager {
         perAppBypassEnabled: Boolean = this.perAppBypassEnabled,
         bypassedPackages: Set<String> = this.bypassedPackages
     ) {
-        if (isConnectingOrConnected.get() && activeServer?.id == server.id && this.perAppBypassEnabled == perAppBypassEnabled && this.bypassedPackages == bypassedPackages) {
+        val currentState = _vpnState.value
+        val alreadyActive = currentState is VpnState.Connected || currentState is VpnState.Connecting
+        if (alreadyActive && activeServer?.id == server.id && this.perAppBypassEnabled == perAppBypassEnabled && this.bypassedPackages == bypassedPackages) {
             return // Already connecting or connected to this server with identical split tunneling rules
         }
 
@@ -90,17 +98,33 @@ object VpnTunnelManager {
     }
 
     fun stopVpn(context: Context) {
+        val callback = stopServiceCallback
+        if (callback != null) {
+            try {
+                callback.invoke()
+                return
+            } catch (_: Exception) {
+                // Fall back to explicit Service Intent below
+            }
+        }
         val intent = Intent(context, TunnixVpnService::class.java).apply {
             action = ACTION_STOP
         }
-        try {
-            context.startService(intent)
-        } catch (e: Exception) {
-            // Guard against IllegalStateException if app is in background
+        val dispatched = try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
+            true
+        } catch (_: Exception) {
+            false
         }
-        _isIpv6Supported.value = null
-        updateState(VpnState.Disconnected)
-        activeServer = null
+        if (!dispatched) {
+            _isIpv6Supported.value = null
+            updateState(VpnState.Disconnected)
+            activeServer = null
+        }
     }
 
     fun reconnect(context: Context) {

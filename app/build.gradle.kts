@@ -12,8 +12,8 @@ android {
         applicationId = "com.tunnix.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 18
-        versionName = "1.1.6"
+        versionCode = 22
+        versionName = "1.2.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

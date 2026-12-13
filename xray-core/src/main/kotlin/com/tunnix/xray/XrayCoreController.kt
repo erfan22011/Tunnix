@@ -1,11 +1,16 @@
 package com.tunnix.xray
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock as withNativeLock
 
 /**
  * Controller managing the runtime lifecycle of Xray-core.
@@ -15,7 +20,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 object XrayCoreController {
 
     private val isCoreRunning = AtomicBoolean(false)
+    private val envInitialized = AtomicBoolean(false)
     private val lifecycleMutex = Mutex()
+    private val nativeLock = ReentrantLock()
 
     @Volatile
     private var activeConfigJson: String? = null
@@ -62,12 +69,14 @@ object XrayCoreController {
         if (!assetDir.exists()) {
             assetDir.mkdirs()
         }
-        System.setProperty("xray.location.asset", assetDir.absolutePath)
-        System.setProperty("v2ray.location.asset", assetDir.absolutePath)
-        try {
-            libv2ray.Libv2ray.initCoreEnv(assetDir.absolutePath, "")
-        } catch (_: Throwable) {
-            // Handled when running in host unit test JVM without Android native .so
+        if (envInitialized.compareAndSet(false, true)) {
+            System.setProperty("xray.location.asset", assetDir.absolutePath)
+            System.setProperty("v2ray.location.asset", assetDir.absolutePath)
+            try {
+                libv2ray.Libv2ray.initCoreEnv(assetDir.absolutePath, "")
+            } catch (_: Throwable) {
+                // Handled when running in host unit test JVM without Android native .so
+            }
         }
     }
 
@@ -110,19 +119,25 @@ object XrayCoreController {
      */
     suspend fun stop(): Boolean = withContext(Dispatchers.IO) {
         lifecycleMutex.withLock {
-            stopInternal()
+            val hadCore = isCoreRunning.get() || coreController != null
+            val stopped = stopInternal()
+            if (hadCore && stopped) {
+                // Non-blocking coroutine delay allows native Go sockets to release before restart
+                delay(100L)
+            }
+            stopped
         }
     }
 
-    private fun stopInternal(): Boolean {
+    private fun stopInternal(): Boolean = nativeLock.withNativeLock {
         if (!isCoreRunning.get() && coreController == null) return true
+        // Mark stopped before invoking native stopLoop() so intentional shutdown never fires onUnexpectedShutdown
+        isCoreRunning.set(false)
+        activeConfigJson = null
+        lastUplinkBytes = 0L
+        lastDownlinkBytes = 0L
         return try {
             stopNativeCore()
-            isCoreRunning.set(false)
-            activeConfigJson = null
-            lastUplinkBytes = 0L
-            lastDownlinkBytes = 0L
-            true
         } catch (_: Exception) {
             false
         }
@@ -133,6 +148,30 @@ object XrayCoreController {
      */
     fun stopSync(): Boolean {
         return stopInternal()
+    }
+
+    /**
+     * Lightweight data-plane liveness check against the local Xray SOCKS5 inbound (127.0.0.1:10808).
+     * Verifies that the local proxy loop is accepting connections and completing SOCKS5 greeting.
+     */
+    suspend fun probeLocalSocksAlive(timeoutMs: Int = 2500): Boolean = withContext(Dispatchers.IO) {
+        if (bypassNativeCoreForTesting) return@withContext isCoreRunning.get()
+        if (!isCoreRunning.get()) return@withContext false
+        return@withContext try {
+            Socket().use { socket ->
+                socket.soTimeout = timeoutMs
+                socket.connect(InetSocketAddress("127.0.0.1", 10808), timeoutMs)
+                val out = socket.getOutputStream()
+                val inp = socket.getInputStream()
+                out.write(byteArrayOf(0x05, 0x01, 0x00))
+                out.flush()
+                val ver = inp.read()
+                val method = inp.read()
+                ver == 0x05 && method == 0x00
+            }
+        } catch (_: Exception) {
+            false
+        }
     }
 
     fun isRunning(): Boolean = isCoreRunning.get()

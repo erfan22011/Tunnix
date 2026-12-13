@@ -13,7 +13,7 @@ class DownloadSettingsResolverTest {
             port = port,
             protocol = ProtocolType.VLESS,
             network = NetworkType.XHTTP,
-            uuid = "03fa381a-21f2-4b75-9b6e-a4595d62106e"
+            uuid = "00000000-0000-4000-8000-000000000001"
         )
     }
 

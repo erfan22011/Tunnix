@@ -47,6 +47,29 @@ class AppSettingsDataStore(private val context: Context) {
         private const val KEY_CACHED_PER_APP_ENABLED = "fast_cached_per_app_enabled"
         private const val KEY_CACHED_BYPASS_PACKAGES = "fast_cached_bypass_packages"
         private const val KEY_LAST_UPDATE_PROMPT_TIME = "fast_cached_last_update_prompt_time"
+        private const val KEY_LAST_PROMPTED_VERSION = "fast_cached_last_prompted_version"
+        private const val KEY_KILL_SWITCH_ENABLED = "fast_cached_kill_switch_enabled"
+        private const val KEY_TELEMETRY_ENABLED = "fast_cached_telemetry_enabled"
+
+        fun getKillSwitchEnabled(context: Context): Boolean {
+            val prefs = context.getSharedPreferences(FAST_CACHE_PREFS, Context.MODE_PRIVATE)
+            return prefs.getBoolean(KEY_KILL_SWITCH_ENABLED, false)
+        }
+
+        fun setKillSwitchEnabled(context: Context, enabled: Boolean) {
+            context.getSharedPreferences(FAST_CACHE_PREFS, Context.MODE_PRIVATE)
+                .edit().putBoolean(KEY_KILL_SWITCH_ENABLED, enabled).apply()
+        }
+
+        fun isTelemetryEnabled(context: Context): Boolean {
+            val prefs = context.getSharedPreferences(FAST_CACHE_PREFS, Context.MODE_PRIVATE)
+            return prefs.getBoolean(KEY_TELEMETRY_ENABLED, true)
+        }
+
+        fun setTelemetryEnabled(context: Context, enabled: Boolean) {
+            context.getSharedPreferences(FAST_CACHE_PREFS, Context.MODE_PRIVATE)
+                .edit().putBoolean(KEY_TELEMETRY_ENABLED, enabled).apply()
+        }
 
         fun getCachedThemeMode(context: Context): ThemeMode {
             val prefs = context.getSharedPreferences(FAST_CACHE_PREFS, Context.MODE_PRIVATE)
@@ -121,6 +144,18 @@ class AppSettingsDataStore(private val context: Context) {
             context.getSharedPreferences(FAST_CACHE_PREFS, Context.MODE_PRIVATE)
                 .edit()
                 .putLong(KEY_LAST_UPDATE_PROMPT_TIME, timestampMs)
+                .apply()
+        }
+
+        fun getLastPromptedVersion(context: Context): String? {
+            val prefs = context.getSharedPreferences(FAST_CACHE_PREFS, Context.MODE_PRIVATE)
+            return prefs.getString(KEY_LAST_PROMPTED_VERSION, null)
+        }
+
+        fun setLastPromptedVersion(context: Context, versionName: String) {
+            context.getSharedPreferences(FAST_CACHE_PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_LAST_PROMPTED_VERSION, versionName)
                 .apply()
         }
     }

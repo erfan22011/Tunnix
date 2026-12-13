@@ -112,15 +112,21 @@ object XrayConfigValidator {
                         val settings = outObj.getAsJsonObject("settings")
                         validateProxySettings(settings, protocol ?: "", issues)
                     }
+                } else {
+                    if (protocol.isNullOrBlank()) {
+                        issues.add("Outbound at index $i missing or blank 'protocol'")
+                    } else if (protocol.lowercase() !in ALLOWED_OUTBOUND_PROTOCOLS) {
+                        issues.add("Outbound at index $i has unsupported protocol '$protocol'")
+                    }
+                }
 
-                    // Validate streamSettings
-                    if (outObj.has("streamSettings")) {
-                        val streamElem = outObj.get("streamSettings")
-                        if (!streamElem.isJsonObject) {
-                            issues.add("streamSettings must be a JSON Object")
-                        } else {
-                            validateStreamSettings(streamElem.asJsonObject, issues)
-                        }
+                // Validate streamSettings on ALL outbounds (prevent allowInsecure / SSRF bypass via non-proxy outbounds)
+                if (outObj.has("streamSettings")) {
+                    val streamElem = outObj.get("streamSettings")
+                    if (!streamElem.isJsonObject) {
+                        issues.add("Outbound at index $i streamSettings must be a JSON Object")
+                    } else {
+                        validateStreamSettings(streamElem.asJsonObject, issues)
                     }
                 }
             }
@@ -250,47 +256,47 @@ object XrayConfigValidator {
             if (!streamSettings.has("xhttpSettings") || !streamSettings.get("xhttpSettings").isJsonObject) {
                 issues.add("XHTTP streamSettings missing or invalid 'xhttpSettings'")
             }
+        }
 
-            // Find downloadSettings in any of the 3 supported locations:
-            // 1. streamSettings.downloadSettings
-            // 2. streamSettings.xhttpSettings.downloadSettings
-            // 3. streamSettings.xhttpSettings.extra.downloadSettings
-            val dlCandidates = mutableListOf<JsonObject>()
-            if (streamSettings.has("downloadSettings") && streamSettings.get("downloadSettings").isJsonObject) {
-                dlCandidates.add(streamSettings.getAsJsonObject("downloadSettings"))
+        // Find downloadSettings in any of the 3 supported locations regardless of network type:
+        // 1. streamSettings.downloadSettings
+        // 2. streamSettings.xhttpSettings.downloadSettings
+        // 3. streamSettings.xhttpSettings.extra.downloadSettings
+        val dlCandidates = mutableListOf<JsonObject>()
+        if (streamSettings.has("downloadSettings") && streamSettings.get("downloadSettings").isJsonObject) {
+            dlCandidates.add(streamSettings.getAsJsonObject("downloadSettings"))
+        }
+        if (streamSettings.has("xhttpSettings") && streamSettings.get("xhttpSettings").isJsonObject) {
+            val xhttp = streamSettings.getAsJsonObject("xhttpSettings")
+            if (xhttp.has("downloadSettings") && xhttp.get("downloadSettings").isJsonObject) {
+                dlCandidates.add(xhttp.getAsJsonObject("downloadSettings"))
             }
-            if (streamSettings.has("xhttpSettings") && streamSettings.get("xhttpSettings").isJsonObject) {
-                val xhttp = streamSettings.getAsJsonObject("xhttpSettings")
-                if (xhttp.has("downloadSettings") && xhttp.get("downloadSettings").isJsonObject) {
-                    dlCandidates.add(xhttp.getAsJsonObject("downloadSettings"))
-                }
-                if (xhttp.has("extra") && xhttp.get("extra").isJsonObject) {
-                    val extra = xhttp.getAsJsonObject("extra")
-                    if (extra.has("downloadSettings") && extra.get("downloadSettings").isJsonObject) {
-                        dlCandidates.add(extra.getAsJsonObject("downloadSettings"))
-                    }
+            if (xhttp.has("extra") && xhttp.get("extra").isJsonObject) {
+                val extra = xhttp.getAsJsonObject("extra")
+                if (extra.has("downloadSettings") && extra.get("downloadSettings").isJsonObject) {
+                    dlCandidates.add(extra.getAsJsonObject("downloadSettings"))
                 }
             }
+        }
 
-            for (dl in dlCandidates) {
-                val address = getStringSafe(dl, "address")
-                if (address.isNullOrBlank()) {
-                    issues.add("downloadSettings missing 'address'")
-                } else if (isPrivateOrLoopback(address)) {
-                    issues.add("downloadSettings address cannot be loopback or private IP (SSRF protection)")
-                }
-                if (!isValidPort(dl.get("port"), allowZero = false)) {
-                    issues.add("downloadSettings missing or invalid 'port' (must be 1..65535)")
-                }
-                val sec = getStringSafe(dl, "security") ?: "tls"
-                if (sec == "tls" && (!dl.has("tlsSettings") || !dl.get("tlsSettings").isJsonObject)) {
-                    issues.add("downloadSettings missing or invalid 'tlsSettings'")
-                }
-                if (dl.has("tlsSettings") && dl.get("tlsSettings").isJsonObject) {
-                    val dlTls = dl.getAsJsonObject("tlsSettings")
-                    if (dlTls.has("allowInsecure") && dlTls.get("allowInsecure").isJsonPrimitive && dlTls.get("allowInsecure").asBoolean) {
-                        issues.add("downloadSettings tlsSettings cannot set allowInsecure to true")
-                    }
+        for (dl in dlCandidates) {
+            val address = getStringSafe(dl, "address")
+            if (address.isNullOrBlank()) {
+                issues.add("downloadSettings missing 'address'")
+            } else if (isPrivateOrLoopback(address)) {
+                issues.add("downloadSettings address cannot be loopback or private IP (SSRF protection)")
+            }
+            if (!isValidPort(dl.get("port"), allowZero = false)) {
+                issues.add("downloadSettings missing or invalid 'port' (must be 1..65535)")
+            }
+            val sec = getStringSafe(dl, "security") ?: "tls"
+            if (sec == "tls" && (!dl.has("tlsSettings") || !dl.get("tlsSettings").isJsonObject)) {
+                issues.add("downloadSettings missing or invalid 'tlsSettings'")
+            }
+            if (dl.has("tlsSettings") && dl.get("tlsSettings").isJsonObject) {
+                val dlTls = dl.getAsJsonObject("tlsSettings")
+                if (dlTls.has("allowInsecure") && dlTls.get("allowInsecure").isJsonPrimitive && dlTls.get("allowInsecure").asBoolean) {
+                    issues.add("downloadSettings tlsSettings cannot set allowInsecure to true")
                 }
             }
         }

@@ -11,14 +11,69 @@ object SubscriptionDomainRules {
     private val TOKEN_REGEX = Regex("^[a-zA-Z0-9_-]{1,256}$")
 
     /**
-     * Allowed root domains and their subdomains.
+     * Allowed root domains and their subdomains (fallback + dynamic panel sync).
      */
     val ALLOWED_DOMAINS = listOf(
         "tootcloud.shop",
         "jorqino.ir",
         "genus.ir",
-        "pelqexa.ir"
+        "pelqexa.ir",
+        "tunnix-central-admin.filmoplus.workers.dev",
+        "tunnix-panel-exp.filmoplus.workers.dev"
     )
+
+    @Volatile
+    private var dynamicAllowedDomains: List<String> = ALLOWED_DOMAINS
+
+    @Volatile
+    private var dynamicSubBaseUrl: String = "https://$DEFAULT_SUB_HOST:$DEFAULT_SUB_PORT"
+
+    private val DOMAIN_LABEL_REGEX = Regex("^(?!-)[a-z0-9-]+(\\.[a-z0-9-]+)+$")
+
+    fun isValidAllowedDomain(domain: String): Boolean {
+        val clean = domain.trim().lowercase()
+        if (clean.length !in 4..253) return false
+        if (!DOMAIN_LABEL_REGEX.matches(clean)) return false
+        val labels = clean.split(".")
+        if (labels.size < 2) return false
+        val tld = labels.last()
+        if (tld.length < 2 || !tld.all { it in 'a'..'z' }) return false
+        if (labels.any { it.isEmpty() || it.startsWith("-") || it.endsWith("-") }) return false
+        return true
+    }
+
+    fun updateAllowedDomains(domains: List<String>) {
+        val cleaned = domains
+            .map { it.trim().lowercase() }
+            .filter { isValidAllowedDomain(it) }
+            .distinct()
+        if (cleaned.isNotEmpty()) {
+            dynamicAllowedDomains = cleaned
+        }
+    }
+
+    fun updateSubBaseUrl(url: String?) {
+        val trimmed = url?.trim()?.trimEnd('/') ?: return
+        if (!trimmed.startsWith("https://", ignoreCase = true)) return
+        try {
+            val uri = URI(trimmed)
+            val host = uri.host?.lowercase() ?: return
+            if (host.isBlank() || !isHostAllowed(host)) return
+            dynamicSubBaseUrl = trimmed
+        } catch (_: Exception) {}
+    }
+
+    fun getSubBaseUrl(): String = dynamicSubBaseUrl
+
+    fun isDirectConfigUri(input: String): Boolean {
+        val t = input.trim().lowercase()
+        return t.startsWith("vless://") ||
+            t.startsWith("vmess://") ||
+            t.startsWith("trojan://") ||
+            t.startsWith("ss://")
+    }
+
+    fun getAllowedDomains(): List<String> = dynamicAllowedDomains
 
     /**
      * Default host and port used when user enters only a subscription key / redeem code.
@@ -54,7 +109,7 @@ object SubscriptionDomainRules {
             }
         }
 
-        return ALLOWED_DOMAINS.any { allowed ->
+        return getAllowedDomains().any { allowed ->
             cleanHost == allowed || cleanHost.endsWith(".$allowed")
         }
     }
@@ -110,7 +165,7 @@ object SubscriptionDomainRules {
         }
 
         // If user typed domain without scheme, prepend https://
-        val hasKnownDomain = ALLOWED_DOMAINS.any { allowed ->
+        val hasKnownDomain = getAllowedDomains().any { allowed ->
             trimmed.startsWith(allowed, ignoreCase = true) || trimmed.contains(".$allowed", ignoreCase = true)
         }
         if (hasKnownDomain && (trimmed.contains("/") || trimmed.contains(":")) && !trimmed.startsWith("https://", ignoreCase = true)) {
@@ -168,14 +223,16 @@ object SubscriptionDomainRules {
             )
         }
 
-        // Safe URI construction via Java URI API
+        // Safe URI construction via Java URI API using active panel sub_base_url (or default fallback)
         return try {
+            val baseUri = URI(getSubBaseUrl())
+            val basePath = (baseUri.rawPath ?: "").trimEnd('/')
             val constructedUri = URI(
-                "https",
+                baseUri.scheme ?: "https",
                 null,
-                DEFAULT_SUB_HOST,
-                DEFAULT_SUB_PORT,
-                "$DEFAULT_SUB_PATH_PREFIX$token",
+                baseUri.host ?: DEFAULT_SUB_HOST,
+                baseUri.port,
+                "$basePath$DEFAULT_SUB_PATH_PREFIX$token",
                 null,
                 null
             )
@@ -183,5 +240,37 @@ object SubscriptionDomainRules {
         } catch (e: Exception) {
             Result.failure(IllegalArgumentException("خطا در ساخت آدرس امن اشتراک / Failed to construct safe URL: ${e.message}"))
         }
+    }
+
+    /**
+     * Builds the legacy default subscription URL (https://sb.tootcloud.shop:2096/sub/<token>)
+     * for short-code inputs, used as an automatic fallback if the active panel sub_base_url returns 404.
+     */
+    fun buildDefaultSubUrl(input: String): String? {
+        val trimmed = input.trim()
+        if (trimmed.isEmpty() || trimmed.startsWith("{") || isDirectConfigUri(trimmed)) {
+            return null
+        }
+        val token = if (trimmed.startsWith("https://", ignoreCase = true) || trimmed.startsWith("http://", ignoreCase = true)) {
+            try {
+                val uri = URI(trimmed)
+                val activeHost = try { URI(getSubBaseUrl()).host?.lowercase() } catch (_: Exception) { null }
+                val host = uri.host?.lowercase() ?: return null
+                if (host == DEFAULT_SUB_HOST) return null
+                if (activeHost != null && host != activeHost) return null
+                val rawPath = (uri.rawPath ?: "").trimEnd('/')
+                val idx = rawPath.indexOf(DEFAULT_SUB_PATH_PREFIX)
+                if (idx < 0) return null
+                rawPath.substring(idx + DEFAULT_SUB_PATH_PREFIX.length).trim()
+            } catch (_: Exception) {
+                return null
+            }
+        } else {
+            trimmed.removePrefix("/sub/").removePrefix("sub/").trim()
+        }
+        if (token.length !in MIN_TOKEN_LENGTH..MAX_TOKEN_LENGTH || !TOKEN_REGEX.matches(token)) {
+            return null
+        }
+        return "https://$DEFAULT_SUB_HOST:$DEFAULT_SUB_PORT$DEFAULT_SUB_PATH_PREFIX$token"
     }
 }

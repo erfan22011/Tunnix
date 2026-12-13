@@ -3,7 +3,12 @@ package com.tunnix.ui.components
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -33,7 +38,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -74,15 +83,48 @@ fun ServerItemCard(
     }
 
     val flagEmoji = getFlagEmoji(server.countryCode, server.displayName)
+    val isSpecialPort = server.port == 2053 || server.port == 6793
+
+    val borderRotation = if (isSpecialPort) {
+        val rotationTransition = rememberInfiniteTransition(label = "specialPortBorder")
+        val anim by rotationTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 3200, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "borderRotation"
+        )
+        anim
+    } else {
+        0f
+    }
+
+    val sweepColors = remember {
+        intArrayOf(
+            android.graphics.Color.TRANSPARENT,
+            0x3300E676,
+            0xFF00E676.toInt(),
+            0xFF69F0AE.toInt(),
+            0xFF00E676.toInt(),
+            0x3300E676,
+            android.graphics.Color.TRANSPARENT
+        )
+    }
 
     val animatedBorderColor by animateColorAsState(
-        targetValue = if (isSelected) EmeraldGreen.copy(alpha = 0.6f) else TunnixStyle.glass.glassBorder,
+        targetValue = when {
+            isSpecialPort -> Color.Transparent
+            isSelected -> EmeraldGreen.copy(alpha = 0.6f)
+            else -> TunnixStyle.glass.glassBorder
+        },
         animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
         label = "serverCardBorderColor"
     )
 
     val animatedBorderWidth by animateDpAsState(
-        targetValue = if (isSelected) 1.5.dp else 1.dp,
+        targetValue = if (isSpecialPort) 0.dp else if (isSelected) 1.5.dp else 1.dp,
         animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
         label = "serverCardBorderWidth"
     )
@@ -97,18 +139,50 @@ fun ServerItemCard(
         label = "iconBgColor"
     )
 
-    GlassCard(
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = ripple(bounded = true, color = EmeraldGreen),
-                onClick = onSelect
-            ),
-        shape = RoundedCornerShape(16.dp),
-        borderWidth = animatedBorderWidth,
-        borderColor = animatedBorderColor
+            .then(
+                if (isSpecialPort) {
+                    Modifier.drawWithCache {
+                        val shader = android.graphics.SweepGradient(
+                            size.width / 2f,
+                            size.height / 2f,
+                            sweepColors,
+                            null
+                        )
+                        val matrix = android.graphics.Matrix()
+                        val brush = ShaderBrush(shader)
+                        val radiusPx = 16.dp.toPx()
+                        onDrawWithContent {
+                            drawContent()
+                            matrix.setRotate(borderRotation, size.width / 2f, size.height / 2f)
+                            shader.setLocalMatrix(matrix)
+                            val strokePx = (if (isSelected) 2.2.dp else 1.6.dp).toPx()
+                            drawRoundRect(
+                                brush = brush,
+                                cornerRadius = CornerRadius(radiusPx, radiusPx),
+                                style = Stroke(width = strokePx)
+                            )
+                        }
+                    }
+                } else {
+                    Modifier
+                }
+            )
     ) {
+        GlassCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = ripple(bounded = true, color = EmeraldGreen),
+                    onClick = onSelect
+                ),
+            shape = RoundedCornerShape(16.dp),
+            borderWidth = animatedBorderWidth,
+            borderColor = animatedBorderColor
+        ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -151,23 +225,6 @@ fun ServerItemCard(
                         modifier = Modifier.weight(1f, fill = false)
                     )
 
-                    if (server.isXhttpModified || server.downloadSettings != null) {
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(EmeraldGreen.copy(alpha = 0.2f))
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                        ) {
-                            Text(
-                                text = "⚡ XHTTP",
-                                color = EmeraldGreen,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-
                     if (server.isTransportUnencrypted) {
                         Spacer(modifier = Modifier.width(6.dp))
                         Box(
@@ -209,7 +266,10 @@ fun ServerItemCard(
             }
         }
     }
+    }
 }
+
+private val FLAG_SPLIT_REGEX = Regex("[^a-z0-9]+")
 
 fun getFlagEmoji(countryCode: String, serverName: String): String {
     val codeLower = countryCode.trim().lowercase()
@@ -229,7 +289,7 @@ fun getFlagEmoji(countryCode: String, serverName: String): String {
         }
     }
 
-    val tokens = serverName.lowercase().split(Regex("[^a-z0-9]+")).filter { it.isNotBlank() }
+    val tokens = serverName.lowercase().split(FLAG_SPLIT_REGEX).filter { it.isNotBlank() }
     val nameLower = serverName.lowercase()
     return when {
         tokens.contains("nl") || nameLower.contains("netherland") -> "🇳🇱"

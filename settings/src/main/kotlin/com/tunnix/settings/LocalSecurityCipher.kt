@@ -32,7 +32,7 @@ object LocalSecurityCipher {
     const val ENC_PREFIX = "ENC:GCM:"
 
     // For unit testing environments where AndroidKeyStore service is not available
-    var testKeyOverride: SecretKey? = null
+    internal var testKeyOverride: SecretKey? = null
 
     private fun getOrCreateKey(): SecretKey {
         testKeyOverride?.let { return it }

@@ -30,6 +30,7 @@ android {
 dependencies {
     implementation(project(":core-models"))
     implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.activity.compose)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.ui)
     implementation(libs.androidx.ui.graphics)
@@ -39,6 +40,8 @@ dependencies {
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.zxing.android.embedded)
+    implementation(libs.zxing.core)
 
     debugImplementation(libs.androidx.ui.tooling)
     testImplementation(libs.junit)

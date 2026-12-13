@@ -1,5 +1,6 @@
 package com.tunnix.core.models
 
+import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
@@ -21,16 +22,6 @@ object XhttpExtraSanitizer {
         "script",
         "browserforwarder",
         "reverse"
-    )
-
-    private val ALLOWED_DL_ROOT_KEYS = setOf(
-        "address",
-        "port",
-        "network",
-        "security",
-        "tlsSettings",
-        "realitySettings",
-        "xhttpSettings"
     )
 
     private val ALLOWED_DL_TLS_KEYS = setOf(
@@ -92,6 +83,8 @@ object XhttpExtraSanitizer {
                 } else if (value.isJsonObject) {
                     val child = sanitizeGenericObject(value.asJsonObject, depth = 2)
                     sanitized.add(key, child)
+                } else if (value.isJsonArray) {
+                    sanitized.add(key, sanitizeJsonArray(value.asJsonArray, depth = 2))
                 } else {
                     sanitized.add(key, value)
                 }
@@ -118,8 +111,23 @@ object XhttpExtraSanitizer {
             if (v.isJsonObject) {
                 val child = sanitizeGenericObject(v.asJsonObject, depth + 1)
                 clean.add(k, child)
+            } else if (v.isJsonArray) {
+                clean.add(k, sanitizeJsonArray(v.asJsonArray, depth + 1))
             } else {
                 clean.add(k, v)
+            }
+        }
+        return clean
+    }
+
+    private fun sanitizeJsonArray(arr: JsonArray, depth: Int): JsonArray {
+        if (depth >= MAX_DEPTH) return JsonArray()
+        val clean = JsonArray()
+        for (elem in arr) {
+            when {
+                elem.isJsonObject -> clean.add(sanitizeGenericObject(elem.asJsonObject, depth + 1))
+                elem.isJsonArray -> clean.add(sanitizeJsonArray(elem.asJsonArray, depth + 1))
+                else -> clean.add(elem)
             }
         }
         return clean
@@ -231,16 +239,5 @@ object XhttpExtraSanitizer {
         } catch (_: Throwable) {
             null
         }
-    }
-
-    private fun calculateDepth(element: JsonElement): Int {
-        if (!element.isJsonObject) return 1
-        var maxSubDepth = 0
-        for ((_, v) in element.asJsonObject.entrySet()) {
-            if (v.isJsonObject) {
-                maxSubDepth = maxOf(maxSubDepth, calculateDepth(v))
-            }
-        }
-        return 1 + maxSubDepth
     }
 }

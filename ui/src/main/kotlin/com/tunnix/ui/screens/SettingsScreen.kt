@@ -41,6 +41,7 @@ import android.os.Build
 import android.content.pm.PackageManager
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -65,8 +66,11 @@ fun SettingsScreen(
     perAppBypassEnabled: Boolean = false,
     bypassedPackagesCount: Int = 0,
     onNavigateToPerApp: () -> Unit = {},
+    killSwitchEnabled: Boolean = false,
+    onToggleKillSwitch: (Boolean) -> Unit = {},
     updateState: UpdateState = UpdateState.Idle,
     onCheckForUpdates: () -> Unit = {},
+    onOpenUpdatePwa: () -> Unit = {},
     onNavigateBack: () -> Unit
 ) {
     val isFa = currentLanguage == AppLanguage.PERSIAN
@@ -146,7 +150,7 @@ fun SettingsScreen(
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
-                        text = "English",
+                        text = if (isFa) "انگلیسی" else "English",
                         color = TunnixStyle.glass.textPrimary,
                         fontSize = 16.sp
                     )
@@ -167,7 +171,7 @@ fun SettingsScreen(
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
-                        text = "فارسی (Persian)",
+                        text = if (isFa) "فارسی" else "Persian",
                         color = TunnixStyle.glass.textPrimary,
                         fontSize = 16.sp
                     )
@@ -305,34 +309,41 @@ fun SettingsScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
-        // Section 4: Traffic Leak Protection Guide & Always-on status
-        Text(
-            text = if (isFa) "امنیت و نشت ترافیک" else "Security & Leak Protection",
-            color = TunnixStyle.glass.textSecondary,
-            fontSize = 14.sp
-        )
-
-        Spacer(modifier = Modifier.height(12.dp))
-
+        // Kill Switch (Block traffic if tunnel drops with error)
         GlassCard(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text(
-                    text = if (isFa) "راهنمای پیشگیری از نشت ترافیک" else "Traffic Leak Prevention",
-                    color = EmeraldGreen,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = if (isFa)
-                        "قابلیت Always-on VPN در این نسخه به دلیل عدم پردازش رویدادهای سیستمی پشتیبانی نمی‌شود. برای جلوگیری از نشت ترافیک، در دستگاه‌هایی که اینترفیس آنها از IPv6 پشتیبانی نمی‌کند، لطفاً پروتکل APN را در تنظیمات سیم‌کارت بر روی IPv4 تنظیم فرمایید."
-                    else
-                        "Always-on VPN is not supported in this version. To prevent traffic leaks on devices where IPv6 TUN is unsupported, please configure your SIM card APN protocol to IPv4.",
-                    color = TunnixStyle.glass.textSecondary,
-                    fontSize = 13.sp,
-                    lineHeight = 19.sp
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (isFa) "کلید قطع اضطراری (Kill Switch)" else "Kill Switch (Block on Error)",
+                        color = TunnixStyle.glass.textPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = if (isFa)
+                            "در صورت خطای ناگهانی تونل، تا قطع دستی اتصال، ترافیک مسدود می‌ماند"
+                        else
+                            "Keeps TUN open to block traffic on unexpected tunnel error until disconnected",
+                        color = TunnixStyle.glass.textSecondary,
+                        fontSize = 12.sp
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Switch(
+                    checked = killSwitchEnabled,
+                    onCheckedChange = onToggleKillSwitch,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.Black,
+                        checkedTrackColor = EmeraldGreen
+                    )
                 )
             }
         }
@@ -386,6 +397,43 @@ fun SettingsScreen(
                     imageVector = if (isFa) Icons.AutoMirrored.Rounded.KeyboardArrowLeft else Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                     contentDescription = "Check for updates",
                     tint = TunnixStyle.glass.textSecondary,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        GlassCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onOpenUpdatePwa() }
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (isFa) "صفحه دانلود نسخه جدید (PWA)" else "Official Update Page (PWA)",
+                        color = TunnixStyle.glass.textPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = if (isFa) "مشاهده و دانلود آخرین نسخه رسمی به‌صورت وب‌اپ" else "Open the standalone PWA download page",
+                        color = TunnixStyle.glass.textSecondary,
+                        fontSize = 13.sp
+                    )
+                }
+
+                Icon(
+                    imageVector = if (isFa) Icons.AutoMirrored.Rounded.KeyboardArrowLeft else Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = "Open Update PWA",
+                    tint = EmeraldGreen,
                     modifier = Modifier.size(22.dp)
                 )
             }

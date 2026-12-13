@@ -43,14 +43,14 @@ def test_vault_encryption():
 
 def test_user_configs_compatibility():
     # Config 1: TCP HTTP
-    c1 = "vless://1cd96b76-bf6c-439a-9229-6716d22ff382@ir.jorqino.ir:442?alpn=h2%2Chttp%2F1.1&encryption=none&fp=chrome&headerType=http&host=myket.ir&path=%2F&pcs=080688421bb15e956dd4d5e2e45f2b0a145694fad1799b108356675be187b36b&security=tls&sni=myket.ir&type=tcp#test1"
+    c1 = "vless://00000000-0000-4000-8000-000000000002@ir.jorqino.ir:442?alpn=h2%2Chttp%2F1.1&encryption=none&fp=chrome&headerType=http&host=myket.ir&path=%2F&pcs=080688421bb15e956dd4d5e2e45f2b0a145694fad1799b108356675be187b36b&security=tls&sni=myket.ir&type=tcp#test1"
     parsed1 = urllib.parse.urlparse(c1)
     q1 = dict(urllib.parse.parse_qsl(parsed1.query))
     assert q1['headerType'] == 'http'
     assert q1['host'] == 'myket.ir'
 
     # Config 2: XHTTP ML-KEM
-    c2 = "vless://1cd96b76-bf6c-439a-9229-6716d22ff382@nordblitz.pelqexa.ir:112?encryption=mlkem768x25519plus.native.0rtt.W_KRMloG8b3hY3X8UuyOD2iq5IHs7yc8Swiqa0oyQGw&extra=%7B%22mode%22%3A%22stream-up%22%2C%22xPaddingBytes%22%3A%22100-1000%22%7D&host=aparat.com&mode=stream-up&path=%2F&security=none&type=xhttp&x_padding_bytes=100-1000#test2"
+    c2 = "vless://00000000-0000-4000-8000-000000000002@nordblitz.pelqexa.ir:112?encryption=mlkem768x25519plus.native.0rtt.W_KRMloG8b3hY3X8UuyOD2iq5IHs7yc8Swiqa0oyQGw&extra=%7B%22mode%22%3A%22stream-up%22%2C%22xPaddingBytes%22%3A%22100-1000%22%7D&host=aparat.com&mode=stream-up&path=%2F&security=none&type=xhttp&x_padding_bytes=100-1000#test2"
     parsed2 = urllib.parse.urlparse(c2)
     q2 = dict(urllib.parse.parse_qsl(parsed2.query))
     assert q2['type'] == 'xhttp'

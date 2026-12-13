@@ -32,7 +32,7 @@ fun TrafficStatsCard(
     uploadLabel: String = "Upload"
 ) {
     val isConnected = vpnState is VpnState.Connected
-    val isConnecting = vpnState is VpnState.Connecting
+    val isConnecting = vpnState is VpnState.Connecting || vpnState is VpnState.Reconnecting
 
     GlassCard(
         modifier = modifier
@@ -109,7 +109,7 @@ fun TrafficStatsCard(
 
                 val uploadSpeedText = when {
                     isConnected -> trafficStats.formattedUploadSpeed
-                    isConnecting -> "${trafficStats.totalUploadBytes} B"
+                    isConnecting -> "0 B"
                     else -> "-"
                 }
 

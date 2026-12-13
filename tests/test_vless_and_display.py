@@ -12,7 +12,7 @@ def compute_display_name(raw_name, country_code='UN'):
     return sanitized if sanitized else (f'Server {country_code}' if country_code and country_code != 'UN' else 'Tunnix Server')
 
 def test_supplied_vless():
-    uri = "vless://1cd96b76-bf6c-439a-9229-6716d22ff382@ir.jorqino.ir:442?alpn=h2%2Chttp%2F1.1&encryption=none&fp=chrome&headerType=http&host=myket.ir&path=%2F&pcs=080688421bb15e956dd4d5e2e45f2b0a145694fad1799b108356675be187b36b&security=tls&sni=myket.ir&type=tcp#%F0%9F%87%A9%F0%9F%87%AA%20%E2%9C%A6%F0%9D%97%A7%F0%9D%98%82%F0%9D%97%BB%F0%9D%97%BB%F0%9D%97%B2%F0%9D%97%B9%20%F0%9D%97%A3%F0%9D%97%BF%F0%9D%97%BC%20%F0%9F%91%91-test3"
+    uri = "vless://00000000-0000-4000-8000-000000000002@ir.jorqino.ir:442?alpn=h2%2Chttp%2F1.1&encryption=none&fp=chrome&headerType=http&host=myket.ir&path=%2F&pcs=080688421bb15e956dd4d5e2e45f2b0a145694fad1799b108356675be187b36b&security=tls&sni=myket.ir&type=tcp#%F0%9F%87%A9%F0%9F%87%AA%20%E2%9C%A6%F0%9D%97%A7%F0%9D%98%82%F0%9D%97%BB%F0%9D%97%BB%F0%9D%97%B2%F0%9D%97%B9%20%F0%9D%97%A3%F0%9D%97%BF%F0%9D%97%BC%20%F0%9F%91%91-test3"
     
     # 1. Parsing verification
     without_scheme = uri[8:]
